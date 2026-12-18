@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { DEMO_ACCOUNT } from '@/lib/demo-account';
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit';
 
 export async function GET(request: Request) {
@@ -16,17 +17,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const email = process.env.DEMO_ACCOUNT_EMAIL?.trim();
-  const password = process.env.DEMO_ACCOUNT_PASSWORD;
-  if (!email || !password) {
-    return NextResponse.json(
-      { error: 'Akun demo belum dikonfigurasi.' },
-      { status: 404, headers: { 'Cache-Control': 'no-store' } }
-    );
-  }
-
-  return NextResponse.json(
-    { email, password },
-    { headers: { 'Cache-Control': 'no-store' } }
-  );
+  return NextResponse.json(DEMO_ACCOUNT, {
+    headers: { 'Cache-Control': 'no-store' },
+  });
 }

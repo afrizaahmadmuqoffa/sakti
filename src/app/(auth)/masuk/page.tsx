@@ -7,8 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function MasukPage() {
-  const demoAvailable = Boolean(
-    process.env.DEMO_ACCOUNT_EMAIL?.trim() && process.env.DEMO_ACCOUNT_PASSWORD
-  );
-  return <MasukClient demoAvailable={demoAvailable} />;
+  return <MasukClient demoAvailable />;
 }

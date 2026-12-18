@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { DEMO_ACCOUNT } from '@/lib/demo-account';
 import { isSupabaseConfigured } from './env';
 
 export async function createSupabaseServerClient() {
@@ -41,7 +42,7 @@ export async function getSessionContext() {
     } = await supabase.auth.getUser();
     if (user) {
       const isDemo =
-        user.email === (process.env.DEMO_ACCOUNT_EMAIL ?? 'demo.slamet@saktitani.id') ||
+        user.email === DEMO_ACCOUNT.email ||
         Boolean(user.user_metadata?.is_demo);
       return {
         authenticated: true as const,
@@ -58,7 +59,7 @@ export async function getSessionContext() {
     return {
       authenticated: true as const,
       userId: '00000000-0000-4000-8000-000000000001',
-      email: process.env.DEMO_ACCOUNT_EMAIL ?? 'demo.slamet@saktitani.id',
+      email: DEMO_ACCOUNT.email,
       isDemo: true,
       mode: 'demo-sandbox' as const,
       userMetadata: {} as Record<string, unknown>,
