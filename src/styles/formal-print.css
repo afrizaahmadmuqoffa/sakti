@@ -1,0 +1,21 @@
+/* Formal report print styling for /app/laporan */
+
+@media print {
+  .print-hide {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+
+  .print-reset-main {
+    margin-left: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    border: 1px solid #999999 !important;
+  }
+}
