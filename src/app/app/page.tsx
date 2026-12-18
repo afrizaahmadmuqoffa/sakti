@@ -37,6 +37,10 @@ import type { WeatherResponsePayload } from '@/lib/weather/bmkg';
 const AI_REC_CACHE_KEY = 'ai_recommendation:latest';
 const AI_REC_TTL_MS = 6 * 60 * 60 * 1000;
 
+function isAiRecommendationProvider(provider?: string | null): boolean {
+  return Boolean(provider?.includes('gemini'));
+}
+
 interface CachedAiRecommendation {
   fingerprint: string;
   data: AiRecommendationOutput;
@@ -52,6 +56,7 @@ export default function BerandaPage() {
   const [aiRec, setAiRec] = useState<AiRecommendationOutput | null>(null);
   const [aiProvider, setAiProvider] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiUnavailable, setAiUnavailable] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -107,18 +112,6 @@ export default function BerandaPage() {
   const urgentDebt = debts.find((d) => d.type === 'payable' && d.totalAmountIdr - d.paidAmountIdr > 0);
   const urgentRemaining = urgentDebt ? urgentDebt.totalAmountIdr - urgentDebt.paidAmountIdr : 0;
   const shortRegency = profile.regency.replace(/^Kab\.\s*/i, '');
-
-  const primaryCycle = cycles[0];
-  const primaryWeight = primaryCycle
-    ? primaryCycle.status === 'harvested'
-      ? primaryCycle.actualKg
-      : primaryCycle.estimatedKg
-    : null;
-  const primaryHpp =
-    primaryCycle && primaryWeight && primaryCycle.totalCostIdr > 0
-      ? calculateHppPerKg(primaryCycle.totalCostIdr, primaryWeight)
-      : null;
-  const primarySafeSell = primaryHpp ? calculateSafeSellPrice(primaryHpp, 15) : null;
 
   const recommendationInput = useMemo<AiRecommendationInput>(() => {
     const activePayableIdr = debts
@@ -242,46 +235,60 @@ export default function BerandaPage() {
       if (!force && db) {
         const cached = await db.cache.get(AI_REC_CACHE_KEY);
         const val = cached?.value as CachedAiRecommendation | undefined;
-        if (val?.data && (isOffline || (val.fingerprint === recommendationFingerprint && Date.now() - val.cachedAt < AI_REC_TTL_MS))) {
+        if (
+          val?.data &&
+          isAiRecommendationProvider(val.provider) &&
+          (isOffline || (val.fingerprint === recommendationFingerprint && Date.now() - val.cachedAt < AI_REC_TTL_MS))
+        ) {
           setAiRec(val.data);
           setAiProvider(val.provider);
+          setAiUnavailable(false);
           return;
         }
       }
 
-      if (isOffline) return;
+      if (isOffline) {
+        setAiUnavailable(true);
+        return;
+      }
 
       setAiLoading(true);
+      setAiUnavailable(false);
       try {
         const res = await fetch('/api/ai/recommendation', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(recommendationInput),
         });
-        if (res.ok) {
-          const json = (await res.json()) as {
-            data?: AiRecommendationOutput;
-            provider?: string;
-          };
-          if (json.data) {
-            setAiRec(json.data);
-            setAiProvider(json.provider ?? 'ai');
-            if (db) {
-              void db.cache.put({
-                key: AI_REC_CACHE_KEY,
-                value: {
-                  fingerprint: recommendationFingerprint,
-                  data: json.data,
-                  provider: json.provider ?? 'ai',
-                  cachedAt: Date.now(),
-                } satisfies CachedAiRecommendation,
-                cachedAt: Date.now(),
-              });
-            }
-          }
+        if (!res.ok) {
+          setAiUnavailable(true);
+          return;
+        }
+        const json = (await res.json()) as {
+          data?: AiRecommendationOutput;
+          provider?: string;
+        };
+        if (!json.data || !isAiRecommendationProvider(json.provider)) {
+          setAiUnavailable(true);
+          return;
+        }
+        setAiRec(json.data);
+        setAiProvider(json.provider ?? 'ai');
+        setAiUnavailable(false);
+        if (db) {
+          void db.cache.put({
+            key: AI_REC_CACHE_KEY,
+            value: {
+              fingerprint: recommendationFingerprint,
+              data: json.data,
+              provider: json.provider ?? 'ai',
+              cachedAt: Date.now(),
+            } satisfies CachedAiRecommendation,
+            cachedAt: Date.now(),
+          });
         }
       } catch {
-        // Keep cached or fallback banner copy when request fails
+        setAiUnavailable(true);
       } finally {
         setAiLoading(false);
       }
@@ -423,41 +430,28 @@ export default function BerandaPage() {
               <Skeleton className="h-7 w-72 max-w-full bg-white/20" />
               <Skeleton className="h-24 w-full max-w-[560px] rounded-[15px] bg-white/15" />
             </div>
-          ) : (
+          ) : aiRec ? (
             <>
               <h2 className="mt-3 mb-2 text-[clamp(20px,2.3vw,26px)] leading-[1.2] font-black tracking-[-0.6px]">
-                {aiRec
-                  ? aiRec.headline
-                  : transactions.length === 0
-                    ? 'Mulai catat usaha tanimu hari ini'
-                    : netProfit >= 0
-                      ? 'Arus kas usahamu tercatat positif'
-                      : 'Pantau biaya produksi dengan cermat'}
+                {aiRec.headline}
               </h2>
               <div className="m-0 max-w-[570px] rounded-[15px] border border-white/[0.18] bg-white/[0.12] px-[15px] py-3 text-[13.5px] leading-[1.58] font-bold text-[#eef7ef]">
-                {aiRec ? (
-                  <>
-                    <p className="m-0">{aiRec.summary}</p>
-                    <ul className="mt-2 mb-0 list-disc space-y-1 pl-4 text-[12.5px] font-bold text-[#f9f4df]">
-                      {aiRec.focusPoints.map((point, idx) => (
-                        <li key={idx}>{point}</li>
-                      ))}
-                    </ul>
-                  </>
-                ) : primaryHpp && primarySafeSell ? (
-                  <p className="m-0">
-                    Modal siklus <b>{primaryCycle?.name}</b> saat ini{' '}
-                    <b className="text-[#f5c85d] tabular-nums">{formatIdr(primaryHpp)}/kg</b>. Target jual aman
-                    (+15%) mulai <b className="text-[#f5c85d] tabular-nums">{formatIdr(primarySafeSell)}/kg</b>.
-                  </p>
-                ) : (
-                  <p className="m-0">
-                    Tambahkan lahan dan catat transaksi pupuk, bibit, atau hasil panen secara rutin untuk
-                    menghitung modal per kilogram dan memantau kesehatan keuangan usaha otomatis.
-                  </p>
-                )}
+                <p className="m-0">{aiRec.summary}</p>
+                <ul className="mt-2 mb-0 list-disc space-y-1 pl-4 text-[12.5px] font-bold text-[#f9f4df]">
+                  {aiRec.focusPoints.map((point, idx) => (
+                    <li key={idx}>{point}</li>
+                  ))}
+                </ul>
               </div>
             </>
+          ) : (
+            <div className="mt-3 max-w-[570px] rounded-[15px] border border-white/[0.18] bg-white/[0.12] px-[15px] py-3 text-[13.5px] leading-[1.58] font-bold text-[#eef7ef]">
+              <p className="m-0">
+                {aiUnavailable
+                  ? 'Rekomendasi AI belum tersedia. Coba perbarui analisa.'
+                  : 'Menyiapkan rekomendasi AI...'}
+              </p>
+            </div>
           )}
 
           <div className="mt-[18px] flex flex-wrap items-center gap-3">

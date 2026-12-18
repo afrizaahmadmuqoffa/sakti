@@ -29,6 +29,19 @@ export function formatIdr(amount: number, options?: { signed?: boolean }): strin
   return rounded < 0 ? `-${formatted}` : formatted;
 }
 
+export const IDR_INPUT_MAX = 10_000_000_000;
+
+export function normalizeIdrInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  if (!digits) return '';
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+export function isIdrInputOverflow(raw: string): boolean {
+  const digits = raw.replace(/\D/g, '');
+  return digits ? Number(digits) > IDR_INPUT_MAX : false;
+}
+
 export function parseIdrInput(raw: string): number {
   const digits = raw.replace(/[^0-9]/g, '');
   return digits ? Number(digits) : 0;

@@ -414,33 +414,24 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <Link
-          href="/app/pasar-cuaca"
-          aria-current={
-            activePage === 'pasar-cuaca' || activePage === 'lahan' || activePage === 'kasbon'
-              ? 'page'
-              : undefined
-          }
-          className={`flex min-h-[52px] flex-col items-center justify-center gap-[3px] text-[10.5px] font-extrabold whitespace-nowrap ${
-            activePage === 'pasar-cuaca' || activePage === 'lahan' || activePage === 'kasbon'
-              ? 'text-brand-dark'
-              : 'text-muted'
+          href="/app/lahan"
+          aria-current={activePage === 'lahan' ? 'page' : undefined}
+          className={`flex min-h-[52px] flex-col items-center justify-center gap-[3px] text-[11px] font-extrabold ${
+            activePage === 'lahan' ? 'text-brand-dark' : 'text-muted'
           }`}
         >
-          <CloudSun
-            className={`h-[19px] w-[19px] ${
-              activePage === 'pasar-cuaca' || activePage === 'lahan' || activePage === 'kasbon'
-                ? 'text-brand'
-                : ''
-            }`}
+          <Sprout
+            className={`h-[19px] w-[19px] ${activePage === 'lahan' ? 'text-brand' : ''}`}
             strokeWidth={2.25}
             aria-hidden="true"
           />
-          <span>Lahan &amp; Pasar</span>
+          <span>Lahan</span>
         </Link>
 
         <Link
           href="/app/laporan"
           aria-current={activePage === 'laporan' ? 'page' : undefined}
+          aria-label="Laporan Usaha"
           className={`flex min-h-[52px] flex-col items-center justify-center gap-[3px] text-[11px] font-extrabold ${
             activePage === 'laporan' ? 'text-brand-dark' : 'text-muted'
           }`}
@@ -450,7 +441,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             strokeWidth={2.25}
             aria-hidden="true"
           />
-          <span>Laporan Usaha</span>
+          <span className="whitespace-nowrap">Laporan</span>
         </Link>
       </nav>
 

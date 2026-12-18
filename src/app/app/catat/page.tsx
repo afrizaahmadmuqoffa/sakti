@@ -22,7 +22,13 @@ import { useSaktiApp } from '@/components/app/SaktiAppProvider';
 import { MethodBadge } from '@/components/app/AppIcons';
 import { DateInputDmy } from '@/components/shared/DateInputDmy';
 import { ButtonSpinner, Skeleton } from '@/components/shared/Skeleton';
-import { parseIdrInput } from '@/lib/calculations';
+import {
+  formatIdr,
+  IDR_INPUT_MAX,
+  isIdrInputOverflow,
+  normalizeIdrInput,
+  parseIdrInput,
+} from '@/lib/calculations';
 import type { TransactionIconKey } from '@/lib/demo-data';
 import { compressImageForUpload } from '@/lib/offline/media-compress';
 import type { AiExtractedTransaction } from '@/lib/validators/schemas';
@@ -83,6 +89,21 @@ const CATEGORIES: Record<TxKind, CategoryOption[]> = {
 const INPUT_CLASS =
   'min-h-12 w-full rounded-[13px] border-2 border-line bg-[#fbfdfb] px-[14px] py-[10px] text-[15px] font-bold text-ink focus:border-brand focus:bg-white focus:shadow-[0_0_0_3px_rgba(46,164,79,0.15)] focus:outline-none';
 
+const IDR_INPUT_ERROR = `Nominal maksimal ${formatIdr(IDR_INPUT_MAX)}.`;
+
+function updateIdrField(
+  raw: string,
+  setValue: (value: string) => void,
+  setError: (message: string | null) => void
+) {
+  if (isIdrInputOverflow(raw)) {
+    setError(IDR_INPUT_ERROR);
+    return;
+  }
+  setError(null);
+  setValue(normalizeIdrInput(raw));
+}
+
 function CatatInner({ initialMode }: { initialMode: string | null }) {
   const router = useRouter();
   const {
@@ -118,6 +139,7 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
   // Manual form state
   const [txKind, setTxKind] = useState<TxKind>(initialMode === 'kasbon' ? 'debt' : 'out');
   const [manualAmt, setManualAmt] = useState('');
+  const [manualAmtError, setManualAmtError] = useState<string | null>(null);
   const [selectedCat, setSelectedCat] = useState(
     initialMode === 'kasbon' ? CATEGORIES.debt[0].code : 'COGS_FERTILIZER'
   );
@@ -167,6 +189,7 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
   // Confirm 1-Click form state
   const [cfType, setCfType] = useState<TxKind>('out');
   const [cfAmount, setCfAmount] = useState('');
+  const [cfAmountError, setCfAmountError] = useState<string | null>(null);
   const [cfDate, setCfDate] = useState(todayIso);
   const [cfCategory, setCfCategory] = useState('COGS_FERTILIZER');
   const [cfQty, setCfQty] = useState('');
@@ -219,7 +242,8 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
     const kind: TxKind =
       extracted.type === 'income' ? 'in' : extracted.type === 'debt' ? 'debt' : 'out';
     setCfType(kind);
-    setCfAmount(extracted.amountIdr.toLocaleString('id-ID'));
+    setCfAmount(normalizeIdrInput(String(extracted.amountIdr)));
+    setCfAmountError(null);
     setCfDate(extracted.transactionDate);
     setCfCategory(extracted.categoryCode);
     setCfQty(extracted.quantity != null ? String(extracted.quantity) : '');
@@ -511,6 +535,11 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
   const handleManualSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const amount = parseIdrInput(manualAmt);
+    if (amount > IDR_INPUT_MAX) {
+      setManualAmtError(IDR_INPUT_ERROR);
+      showToast(IDR_INPUT_ERROR, 'error');
+      return;
+    }
     if (amount <= 0) {
       showToast('Masukkan nominal transaksi lebih dari Rp 0.', 'error');
       return;
@@ -570,6 +599,7 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
       }
     );
     setManualAmt('');
+    setManualAmtError(null);
     setManualNote('');
     setManualQty('');
     showToast('Catatan transaksi tersimpan ke Buku Tani dan saldo diperbarui.');
@@ -578,6 +608,11 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
   const handleConfirmSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const amount = parseIdrInput(cfAmount);
+    if (amount > IDR_INPUT_MAX) {
+      setCfAmountError(IDR_INPUT_ERROR);
+      showToast(IDR_INPUT_ERROR, 'error');
+      return;
+    }
     if (amount <= 0) {
       showToast('Nominal konfirmasi harus lebih dari Rp 0.', 'error');
       return;
@@ -620,6 +655,7 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
       setActiveQueueId(null);
     }
     showToast('Transaksi terkonfirmasi, tersimpan ke Buku Tani & memperbarui saldo.');
+    setCfAmountError(null);
     setTimeout(() => router.push('/app/transaksi'), 450);
   };
 
@@ -785,20 +821,35 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
               </button>
             </div>
 
-            <div className="mb-[18px] flex items-center gap-[10px] rounded-2xl border-2 border-line bg-[#fbfdfb] px-4 py-3 focus-within:border-brand focus-within:bg-white focus-within:shadow-[0_0_0_3px_rgba(46,164,79,0.14)]">
-              <span className="text-[20px] font-black text-muted">Rp</span>
-              <label htmlFor="manualAmt" className="sr-only">
-                Nominal transaksi
-              </label>
-              <input
-                id="manualAmt"
-                type="text"
-                inputMode="numeric"
-                value={manualAmt}
-                onChange={(e) => setManualAmt(e.target.value)}
-                required
-                className="w-full border-0 bg-transparent text-[28px] font-black text-ink tabular-nums focus:outline-none"
-              />
+            <div className="mb-[18px]">
+              <div
+                className={`flex items-center gap-[10px] rounded-2xl border-2 bg-[#fbfdfb] px-4 py-3 focus-within:border-brand focus-within:bg-white focus-within:shadow-[0_0_0_3px_rgba(46,164,79,0.14)] ${
+                  manualAmtError ? 'border-danger' : 'border-line'
+                }`}
+              >
+                <span className="text-[20px] font-black text-muted">Rp</span>
+                <label htmlFor="manualAmt" className="sr-only">
+                  Nominal transaksi
+                </label>
+                <input
+                  id="manualAmt"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9.]*"
+                  autoComplete="off"
+                  value={manualAmt}
+                  onChange={(e) => updateIdrField(e.target.value, setManualAmt, setManualAmtError)}
+                  aria-invalid={manualAmtError ? true : undefined}
+                  aria-describedby={manualAmtError ? 'manualAmtError' : undefined}
+                  required
+                  className="w-full border-0 bg-transparent text-[28px] font-black text-ink tabular-nums focus:outline-none"
+                />
+              </div>
+              {manualAmtError && (
+                <p id="manualAmtError" role="alert" className="mt-[6px] mb-0 text-[12px] font-bold text-danger">
+                  {manualAmtError}
+                </p>
+              )}
             </div>
 
             {/* Panel Dinamis Kasbon */}
@@ -1168,11 +1219,20 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
                   id="cfAmount"
                   type="text"
                   inputMode="numeric"
+                  pattern="[0-9.]*"
+                  autoComplete="off"
                   value={cfAmount}
-                  onChange={(e) => setCfAmount(e.target.value)}
+                  onChange={(e) => updateIdrField(e.target.value, setCfAmount, setCfAmountError)}
+                  aria-invalid={cfAmountError ? true : undefined}
+                  aria-describedby={cfAmountError ? 'cfAmountError' : undefined}
                   required
                   className={`${INPUT_CLASS} tabular-nums`}
                 />
+                {cfAmountError && (
+                  <p id="cfAmountError" role="alert" className="mt-[6px] mb-0 text-[12px] font-bold text-danger">
+                    {cfAmountError}
+                  </p>
+                )}
               </div>
               <div>
                 <label htmlFor="cfDate" className="mb-[6px] block text-[13px] font-extrabold text-ink">

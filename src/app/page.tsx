@@ -616,7 +616,6 @@ export default function LandingPage() {
 
           <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-[rgba(220,239,222,0.16)] pt-5 text-[11px] text-[#9eb7a3]">
             <span>&copy; 2026 Sakti. Dibuat untuk mendukung usaha tani Indonesia.</span>
-            <span>Sumber data cuaca: BMKG Open Data.</span>
           </div>
         </div>
       </footer>

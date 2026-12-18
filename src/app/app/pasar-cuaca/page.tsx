@@ -37,8 +37,10 @@ type CalcCycleKey = string; // 'manual' or cycle.id
 
 const WEATHER_ADVICE_CACHE_PREFIX = 'weather_advice:';
 const WEATHER_ADVICE_TTL_MS = 3 * 60 * 60 * 1000;
-const WEATHER_ADVICE_FALLBACK_TTL_MS = 15 * 60 * 1000;
-const WEATHER_ADVICE_FALLBACK_PROVIDER = 'bmkg-rule-fallback';
+
+function isAiWeatherProvider(provider?: string | null): boolean {
+  return Boolean(provider?.includes('gemini'));
+}
 
 interface CachedWeatherAdvice {
   data: AiWeatherAdviceOutput;
@@ -122,6 +124,7 @@ export default function PasarCuacaPage() {
   const [pricesLoading, setPricesLoading] = useState(true);
   const [refreshingPrices, setRefreshingPrices] = useState(false);
   const [aiAdvice, setAiAdvice] = useState<AiWeatherAdviceOutput | null>(null);
+  const [aiAdviceLoading, setAiAdviceLoading] = useState(true);
 
   const defaultMarketFromApi =
     findReferenceMarketPrice(profile.commodity, priceRows) ??
@@ -249,27 +252,34 @@ export default function PasarCuacaPage() {
       }
       if (!active) return;
 
+      const cachedAiAdvice =
+        cachedAdvice?.data && isAiWeatherProvider(cachedAdvice.provider)
+          ? cachedAdvice
+          : null;
+
       if (isOffline) {
-        setAiAdvice(cachedAdvice?.data ?? null);
+        setAiAdvice(cachedAiAdvice?.data ?? null);
+        setAiAdviceLoading(false);
         return;
       }
 
-      const ttl =
-        cachedAdvice?.provider === WEATHER_ADVICE_FALLBACK_PROVIDER
-          ? WEATHER_ADVICE_FALLBACK_TTL_MS
-          : WEATHER_ADVICE_TTL_MS;
       if (
-        cachedAdvice?.data &&
-        cachedAdvice.fingerprint === fingerprint &&
-        Date.now() - cachedAdvice.cachedAt < ttl
+        cachedAiAdvice?.data &&
+        cachedAiAdvice.fingerprint === fingerprint &&
+        Date.now() - cachedAiAdvice.cachedAt < WEATHER_ADVICE_TTL_MS
       ) {
-        setAiAdvice(cachedAdvice.data);
+        setAiAdvice(cachedAiAdvice.data);
+        setAiAdviceLoading(false);
         return;
       }
 
       setAiAdvice(null);
-      if (weatherData.isCachedFallback) return;
+      if (weatherData.isCachedFallback) {
+        setAiAdviceLoading(false);
+        return;
+      }
 
+      setAiAdviceLoading(true);
       try {
         const res = await fetch('/api/ai/weather-advice', {
           method: 'POST',
@@ -281,13 +291,22 @@ export default function PasarCuacaPage() {
             regency: profile.regency,
           }),
         });
-        if (!active || !res.ok) return;
+        if (!active) return;
+        if (!res.ok) {
+          setAiAdviceLoading(false);
+          return;
+        }
         const json = (await res.json()) as {
           data?: AiWeatherAdviceOutput;
           provider?: string;
         };
-        if (!json.data) return;
+        if (!json.data || !isAiWeatherProvider(json.provider)) {
+          setAiAdvice(null);
+          setAiAdviceLoading(false);
+          return;
+        }
         setAiAdvice(json.data);
+        setAiAdviceLoading(false);
         if (db) {
           const cachedAt = Date.now();
           void db.cache.put({
@@ -302,7 +321,10 @@ export default function PasarCuacaPage() {
           });
         }
       } catch {
-        if (active) setAiAdvice(null);
+        if (active) {
+          setAiAdvice(null);
+          setAiAdviceLoading(false);
+        }
       }
     };
 
@@ -425,15 +447,6 @@ export default function PasarCuacaPage() {
           ? 'border-info-border bg-info-soft text-[#075985]'
           : 'border-brand-border bg-brand-pale text-brand-dark';
 
-  const bannerTitle =
-    aiAdvice?.headline ??
-    weatherData?.adviceTitle ??
-    'Selesaikan penyemprotan sebelum pukul 12.00 WIB';
-  const bannerBody =
-    aiAdvice?.body ??
-    weatherData?.adviceBody ??
-    `Hujan sedang diprediksi turun pukul 15.00 WIB di ${profile.villageName}. Kelembapan malam mencapai 88%, pantau jamur daun pada tanaman Cabai Merah di Kebun Selatan.`;
-
   return (
     <div>
       {/* Header */}
@@ -540,26 +553,39 @@ export default function PasarCuacaPage() {
           </section>
         ) : (
         <section>
-          <div className="relative mb-[18px] grid min-h-[175px] grid-cols-[1fr_220px] items-stretch gap-[18px] overflow-hidden rounded-[22px] bg-brand-deep px-7 py-6 text-white max-[760px]:grid-cols-1">
-            <div className="relative z-[2] self-center">
-              <span className="inline-flex items-center gap-[5px] rounded-full border border-[#f0d48a] bg-gold-soft px-[10px] py-1 text-[11px] font-extrabold text-gold-ink">
-                <TriangleAlert className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden="true" /> Peringatan
-                Aktivitas Tani
-              </span>
-              <h2 className="mt-2 mb-[6px] text-[20px] font-black">{bannerTitle}</h2>
-              <p className="m-0 text-[14px] leading-[1.6] text-white/85">{bannerBody}</p>
+          {aiAdviceLoading ? (
+            <div
+              className="relative mb-[18px] min-h-[175px] overflow-hidden rounded-[22px] bg-brand-deep px-7 py-6 text-white"
+              aria-busy="true"
+            >
+              <div className="relative z-[2] self-center space-y-3">
+                <Skeleton className="h-5 w-44 rounded-full bg-white/20" />
+                <Skeleton className="h-7 w-3/4 max-w-[520px] bg-white/20" />
+                <Skeleton className="h-4 w-full max-w-[560px] bg-white/15" />
+              </div>
             </div>
+          ) : aiAdvice ? (
+            <div className="relative mb-[18px] grid min-h-[175px] grid-cols-[1fr_220px] items-stretch gap-[18px] overflow-hidden rounded-[22px] bg-brand-deep px-7 py-6 text-white max-[760px]:grid-cols-1">
+              <div className="relative z-[2] self-center">
+                <span className="inline-flex items-center gap-[5px] rounded-full border border-[#f0d48a] bg-gold-soft px-[10px] py-1 text-[11px] font-extrabold text-gold-ink">
+                  <TriangleAlert className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden="true" /> Peringatan
+                  Aktivitas Tani
+                </span>
+                <h2 className="mt-2 mb-[6px] text-[20px] font-black">{aiAdvice.headline}</h2>
+                <p className="m-0 text-[14px] leading-[1.6] text-white/85">{aiAdvice.body}</p>
+              </div>
 
-            <div className="relative min-h-[130px] self-stretch max-[760px]:hidden" aria-hidden="true">
-              <Image
-                src="/images/sakti-weather.webp"
-                alt=""
-                width={235}
-                height={235}
-                className="pointer-events-none absolute -top-3 -right-2 h-auto w-[235px] object-contain drop-shadow-[0_12px_16px_rgba(6,35,17,0.26)]"
-              />
+              <div className="relative min-h-[130px] self-stretch max-[760px]:hidden" aria-hidden="true">
+                <Image
+                  src="/images/sakti-weather.webp"
+                  alt=""
+                  width={235}
+                  height={235}
+                  className="pointer-events-none absolute -top-3 -right-2 h-auto w-[235px] object-contain drop-shadow-[0_12px_16px_rgba(6,35,17,0.26)]"
+                />
+              </div>
             </div>
-          </div>
+          ) : null}
 
           {/* 3-hour forecast */}
           <div className="mb-[18px] grid grid-cols-5 gap-[10px] max-[900px]:grid-cols-3 max-[560px]:grid-cols-2">

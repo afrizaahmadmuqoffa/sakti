@@ -7,7 +7,11 @@ import {
   evaluateMiddlemanOffer,
   formatDateDmy,
   formatIdr,
+  IDR_INPUT_MAX,
+  isIdrInputOverflow,
+  normalizeIdrInput,
   parseDmyToIso,
+  parseIdrInput,
 } from './calculations.ts';
 
 test('HPP and safe price calculations match PRD 7.1 and 11.5', () => {
@@ -49,4 +53,17 @@ test('Area conversions, Rupiah formatting, and DMY dates', () => {
   assert.equal(formatDateDmy('Sawah Barat, Tanam 2026-10-01'), 'Sawah Barat, Tanam 01-10-2026');
   assert.equal(parseDmyToIso('31-12-2026'), '2026-12-31');
   assert.equal(parseDmyToIso('31-02-2026'), null);
+});
+
+test('IDR input normalization only keeps digits and formats thousands', () => {
+  assert.equal(normalizeIdrInput('15000'), '15.000');
+  assert.equal(normalizeIdrInput('0015000'), '15.000');
+  assert.equal(normalizeIdrInput('Rp 15.000'), '15.000');
+  assert.equal(normalizeIdrInput('abc'), '');
+  assert.equal(normalizeIdrInput('0'), '0');
+  assert.equal(parseIdrInput('15.000'), 15000);
+  assert.equal(isIdrInputOverflow('10.000.000.000'), false);
+  assert.equal(isIdrInputOverflow('10.000.000.001'), true);
+  assert.equal(isIdrInputOverflow('00010.000.000.000'), false);
+  assert.equal(parseIdrInput(normalizeIdrInput('10.000.000.000')), IDR_INPUT_MAX);
 });
