@@ -345,7 +345,7 @@ export default function LandingPage() {
                   svg: <ReportDocSvg />,
                   label: 'Laporan Standar UMKM',
                   title: 'Laporan usaha lebih tertata',
-                  body: 'Susun ringkasan bulanan dalam PDF dengan QR untuk pemeriksaan keaslian.',
+                  body: 'Susun ringkasan Laba Rugi, Arus Kas, dan Kesehatan Usaha dalam PDF standar UMKM.',
                 },
                 {
                   svg: <OfflinePhoneSvg />,
