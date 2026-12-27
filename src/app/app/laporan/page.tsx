@@ -14,7 +14,12 @@ import { useSaktiApp } from '@/components/app/SaktiAppProvider';
 import { FarmReportDocument, type FarmReportPdfPayload } from '@/components/pdf/FarmReportDocument';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { ButtonSpinner, Skeleton } from '@/components/shared/Skeleton';
-import { evaluateFarmHealth, type HealthTone } from '@/lib/accounting/engine';
+import {
+  evaluateFarmHealth,
+  getCashFlowDirection,
+  isProfitLossTransaction,
+  type HealthTone,
+} from '@/lib/accounting/engine';
 import { formatDateDmy, formatIdr, parseDmyToIso } from '@/lib/calculations';
 import '@/styles/formal-print.css';
 
@@ -102,6 +107,8 @@ export default function LaporanUsahaPage() {
           type: tx.type,
           amountIdr: tx.amountIdr,
           transactionDate: d,
+          categoryCode: tx.categoryCode,
+          cashFlowEffect: tx.cashFlowEffect,
         };
       });
   }, [transactions, periodKey]);
@@ -137,12 +144,19 @@ export default function LaporanUsahaPage() {
 
   const allNetCashIdr = useMemo(
     () =>
-      transactions.reduce(
-        (sum, tx) => sum + (tx.type === 'income' ? tx.amountIdr : -tx.amountIdr),
-        0
-      ),
+      transactions.reduce((sum, tx) => {
+        const direction = getCashFlowDirection(tx);
+        if (direction === 'in') return sum + tx.amountIdr;
+        if (direction === 'out') return sum - tx.amountIdr;
+        return sum;
+      }, 0),
     [transactions]
   );
+
+  const activeCycleCount = cycles.filter((c) => c.status === 'active').length;
+  const activeCycleCostIdr = cycles
+    .filter((c) => c.status === 'active')
+    .reduce((sum, c) => sum + c.totalCostIdr, 0);
 
   const health = useMemo(
     () =>
@@ -152,6 +166,8 @@ export default function LaporanUsahaPage() {
         overdueDebtCount,
         receivableIdr,
         cashBalanceIdr: allNetCashIdr,
+        activeCycleCostIdr,
+        activeCycleCount,
         totalAssetsIdr,
       }),
     [
@@ -160,17 +176,33 @@ export default function LaporanUsahaPage() {
       overdueDebtCount,
       receivableIdr,
       allNetCashIdr,
+      activeCycleCostIdr,
+      activeCycleCount,
       totalAssetsIdr,
     ]
   );
 
   const monthlySeries = useMemo(() => {
-    const map = new Map<string, { ym: string; incomeIdr: number; expenseIdr: number }>();
+    const map = new Map<
+      string,
+      { ym: string; incomeIdr: number; expenseIdr: number; cashInIdr: number; cashOutIdr: number }
+    >();
     for (const tx of periodTransactions) {
       const ym = tx.transactionDate.slice(0, 7);
-      const bucket = map.get(ym) ?? { ym, incomeIdr: 0, expenseIdr: 0 };
-      if (tx.type === 'income') bucket.incomeIdr += tx.amountIdr;
-      else bucket.expenseIdr += tx.amountIdr;
+      const bucket = map.get(ym) ?? {
+        ym,
+        incomeIdr: 0,
+        expenseIdr: 0,
+        cashInIdr: 0,
+        cashOutIdr: 0,
+      };
+      if (isProfitLossTransaction(tx)) {
+        if (tx.type === 'income') bucket.incomeIdr += tx.amountIdr;
+        else bucket.expenseIdr += tx.amountIdr;
+      }
+      const direction = getCashFlowDirection(tx);
+      if (direction === 'in') bucket.cashInIdr += tx.amountIdr;
+      if (direction === 'out') bucket.cashOutIdr += tx.amountIdr;
       map.set(ym, bucket);
     }
     return [...map.values()].sort((a, b) => a.ym.localeCompare(b.ym));
@@ -178,7 +210,7 @@ export default function LaporanUsahaPage() {
 
   const maxChartVal = Math.max(
     1_000_000,
-    ...monthlySeries.flatMap((m) => [m.incomeIdr, m.expenseIdr])
+    ...monthlySeries.flatMap((m) => [m.cashInIdr, m.cashOutIdr])
   );
 
   const activeLands = lands.filter((l) => !l.archived);
@@ -204,12 +236,17 @@ export default function LaporanUsahaPage() {
         month: formatYmLabel(m.ym),
         incomeIdr: m.incomeIdr,
         expenseIdr: m.expenseIdr,
+        cashInIdr: m.cashInIdr,
+        cashOutIdr: m.cashOutIdr,
       })),
       activeDebtIdr,
       overdueDebtCount,
       receivableIdr,
+      cashBalanceIdr: allNetCashIdr,
       totalAssetsIdr,
       activeDaysCount: health.activeDaysCount,
+      activeCycleCostIdr,
+      activeCycleCount,
       cyclesCount: cycles.length,
       notes: ownerNotes.trim() || undefined,
     }),
@@ -223,8 +260,11 @@ export default function LaporanUsahaPage() {
       activeDebtIdr,
       overdueDebtCount,
       receivableIdr,
+      allNetCashIdr,
       totalAssetsIdr,
       health.activeDaysCount,
+      activeCycleCostIdr,
+      activeCycleCount,
       cycles.length,
       ownerNotes,
     ]
@@ -366,7 +406,7 @@ export default function LaporanUsahaPage() {
               <div className="mb-3 flex items-center justify-between gap-1.5">
                 <span className="inline-flex items-center gap-1.5 text-[10px] font-black tracking-[0.15px] whitespace-nowrap text-muted uppercase">
                   <TrendingUp className="h-3.5 w-3.5 flex-none text-brand-dark" strokeWidth={2.25} aria-hidden="true" />
-                  Status Untung / Rugi
+                  Status Usaha
                 </span>
                 <span
                   className={`shrink-0 rounded-full border px-2 py-0.5 text-[9.5px] font-black whitespace-nowrap ${toneBadgeClass(
@@ -376,22 +416,33 @@ export default function LaporanUsahaPage() {
                   {health.profitStatusLabel}
                 </span>
               </div>
+              {health.profitStatus === 'masa_tanam' && (
+                <small className="block text-[11px] font-extrabold tracking-[0.4px] text-muted uppercase">
+                  Modal Sementara
+                </small>
+              )}
               <b
                 className={`block text-[26px] font-black tracking-[-0.6px] tabular-nums ${
-                  health.netProfitIdr >= 0 ? 'text-brand-dark' : 'text-[#b42318]'
+                  health.profitStatus === 'masa_tanam'
+                    ? 'text-gold-ink'
+                    : health.netProfitIdr >= 0
+                      ? 'text-brand-dark'
+                      : 'text-[#b42318]'
                 }`}
               >
-                {health.netProfitIdr >= 0
-                  ? `+${formatIdr(health.netProfitIdr)}`
-                  : formatIdr(health.netProfitIdr)}
+                {health.profitStatus === 'masa_tanam'
+                  ? formatIdr(health.temporaryCapitalIdr)
+                  : health.netProfitIdr >= 0
+                    ? `+${formatIdr(health.netProfitIdr)}`
+                    : formatIdr(health.netProfitIdr)}
               </b>
               <p className="mt-2 mb-0 text-[13px] leading-[1.55] text-muted">
                 {health.profitSummary}
               </p>
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-[12px] font-bold text-muted tabular-nums">
-              <span>Masuk: {formatIdr(health.totalIncomeIdr)}</span>
-              <span>Keluar: {formatIdr(health.totalExpenseIdr)}</span>
+              <span>Pendapatan: {formatIdr(health.totalIncomeIdr)}</span>
+              <span>Biaya: {formatIdr(health.totalExpenseIdr)}</span>
             </div>
           </article>
 
@@ -479,15 +530,15 @@ export default function LaporanUsahaPage() {
               Arus Kas Bulanan ({periodLabel})
             </h2>
             <p className="mt-0.5 mb-0 text-[12px] font-bold text-muted">
-              Perbandingan pemasukan dan pengeluaran per bulan pada periode terpilih.
+              Uang tunai yang benar-benar masuk dan keluar per bulan, termasuk pinjaman dan pelunasan pokok.
             </p>
           </div>
           <div className="flex items-center gap-4 text-[12px] font-extrabold text-muted">
             <span className="inline-flex items-center gap-1.5">
-              <i className="h-3 w-3 rounded bg-brand" aria-hidden="true" /> Pemasukan
+              <i className="h-3 w-3 rounded bg-brand" aria-hidden="true" /> Kas Masuk
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <i className="h-3 w-3 rounded bg-[#e05252]" aria-hidden="true" /> Pengeluaran
+              <i className="h-3 w-3 rounded bg-[#e05252]" aria-hidden="true" /> Kas Keluar
             </span>
           </div>
         </div>
@@ -501,27 +552,27 @@ export default function LaporanUsahaPage() {
         ) : (
           <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] items-end gap-4 pt-3">
             {monthlySeries.map((m) => {
-              const inH = Math.max(8, Math.round((m.incomeIdr / maxChartVal) * 140));
-              const outH = Math.max(8, Math.round((m.expenseIdr / maxChartVal) * 140));
+              const inH = Math.max(8, Math.round((m.cashInIdr / maxChartVal) * 140));
+              const outH = Math.max(8, Math.round((m.cashOutIdr / maxChartVal) * 140));
               return (
                 <div key={m.ym} className="flex flex-col items-center gap-2">
                   <div className="flex h-[148px] items-end gap-2">
                     <div
                       className="w-7 rounded-t-lg bg-brand transition-all"
                       style={{ height: `${inH}px` }}
-                      title={`Pemasukan: ${formatIdr(m.incomeIdr)}`}
+                      title={`Kas Masuk: ${formatIdr(m.cashInIdr)}`}
                     />
                     <div
                       className="w-7 rounded-t-lg bg-[#e05252] transition-all"
                       style={{ height: `${outH}px` }}
-                      title={`Pengeluaran: ${formatIdr(m.expenseIdr)}`}
+                      title={`Kas Keluar: ${formatIdr(m.cashOutIdr)}`}
                     />
                   </div>
                   <strong className="text-[12px] font-extrabold text-ink">
                     {formatYmLabel(m.ym)}
                   </strong>
                   <small className="text-[11px] font-bold text-muted tabular-nums">
-                    {formatIdr(m.incomeIdr - m.expenseIdr)}
+                    {formatIdr(m.cashInIdr - m.cashOutIdr)}
                   </small>
                 </div>
               );
@@ -612,15 +663,17 @@ export default function LaporanUsahaPage() {
               <thead className="bg-brand-pale/65 text-ink">
                 <tr>
                   <th className="px-3.5 py-2.5 font-black">Periode / Bulan</th>
-                  <th className="px-3.5 py-2.5 text-right font-black">Pemasukan</th>
-                  <th className="px-3.5 py-2.5 text-right font-black">Pengeluaran</th>
-                  <th className="px-3.5 py-2.5 text-right font-black">Selisih Bersih</th>
+                  <th className="px-3.5 py-2.5 text-right font-black">Pendapatan (Laba Rugi)</th>
+                  <th className="px-3.5 py-2.5 text-right font-black">Biaya (Laba Rugi)</th>
+                  <th className="px-3.5 py-2.5 text-right font-black">Laba Operasional</th>
+                  <th className="px-3.5 py-2.5 text-right font-black">Kas Masuk</th>
+                  <th className="px-3.5 py-2.5 text-right font-black">Kas Keluar</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {monthlySeries.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="px-3.5 py-4 text-center font-bold text-muted">
+                    <td colSpan={6} className="px-3.5 py-4 text-center font-bold text-muted">
                       Belum ada transaksi tercatat pada periode ini.
                     </td>
                   </tr>
@@ -642,6 +695,12 @@ export default function LaporanUsahaPage() {
                           }`}
                         >
                           {net >= 0 ? `+${formatIdr(net)}` : formatIdr(net)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold tabular-nums text-ink">
+                          {formatIdr(row.cashInIdr)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold tabular-nums text-ink">
+                          {formatIdr(row.cashOutIdr)}
                         </td>
                       </tr>
                     );
@@ -665,6 +724,12 @@ export default function LaporanUsahaPage() {
                     {health.netProfitIdr >= 0
                       ? `+${formatIdr(health.netProfitIdr)}`
                       : formatIdr(health.netProfitIdr)}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right font-black tabular-nums text-ink">
+                    {formatIdr(health.totalCashInIdr)}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right font-black tabular-nums text-ink">
+                    {formatIdr(health.totalCashOutIdr)}
                   </td>
                 </tr>
               </tfoot>
@@ -712,7 +777,7 @@ export default function LaporanUsahaPage() {
           </h3>
           <div className="space-y-2.5 rounded-xl border border-line bg-[#f9fbf9] p-4 text-[13px]">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
-              <strong className="text-ink">Status Untung / Rugi</strong>
+              <strong className="text-ink">Status Usaha</strong>
               <span className="font-black text-brand-dark">{health.profitStatusLabel}</span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">

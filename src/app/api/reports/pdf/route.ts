@@ -38,10 +38,39 @@ export async function POST(req: Request) {
     const day = String((index % 28) + 1).padStart(2, '0');
     const fakeDate = `2026-01-${day}`;
     if (row.incomeIdr > 0) {
-      txs.push({ type: 'income', amountIdr: row.incomeIdr, transactionDate: fakeDate });
+      txs.push({
+        type: 'income',
+        amountIdr: row.incomeIdr,
+        transactionDate: fakeDate,
+        cashFlowEffect: 'none',
+      });
     }
     if (row.expenseIdr > 0) {
-      txs.push({ type: 'expense', amountIdr: row.expenseIdr, transactionDate: fakeDate });
+      txs.push({
+        type: 'expense',
+        amountIdr: row.expenseIdr,
+        transactionDate: fakeDate,
+        categoryCode: 'OPEX_OTHER',
+        cashFlowEffect: 'none',
+      });
+    }
+    if (row.cashInIdr > 0) {
+      txs.push({
+        type: 'income',
+        amountIdr: row.cashInIdr,
+        transactionDate: fakeDate,
+        categoryCode: 'DEBT_PROCEEDS',
+        cashFlowEffect: 'in',
+      });
+    }
+    if (row.cashOutIdr > 0) {
+      txs.push({
+        type: 'expense',
+        amountIdr: row.cashOutIdr,
+        transactionDate: fakeDate,
+        categoryCode: 'DEBT_PAYMENT',
+        cashFlowEffect: 'out',
+      });
     }
   });
 
@@ -50,6 +79,9 @@ export async function POST(req: Request) {
     activeDebtIdr: data.activeDebtIdr,
     overdueDebtCount: data.overdueDebtCount,
     receivableIdr: data.receivableIdr,
+    cashBalanceIdr: data.cashBalanceIdr,
+    activeCycleCostIdr: data.activeCycleCostIdr,
+    activeCycleCount: data.activeCycleCount,
     totalAssetsIdr: data.totalAssetsIdr,
   });
 

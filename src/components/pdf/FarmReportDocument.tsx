@@ -7,6 +7,8 @@ export interface FarmReportMonthlyRow {
   month: string;
   incomeIdr: number;
   expenseIdr: number;
+  cashInIdr: number;
+  cashOutIdr: number;
 }
 
 export interface FarmReportPdfPayload {
@@ -19,6 +21,9 @@ export interface FarmReportPdfPayload {
   activeDebtIdr: number;
   overdueDebtCount: number;
   receivableIdr: number;
+  cashBalanceIdr?: number;
+  activeCycleCostIdr: number;
+  activeCycleCount: number;
   totalAssetsIdr: number;
   activeDaysCount: number;
   cyclesCount: number;
@@ -143,8 +148,8 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 8,
   },
-  colMonth: { width: '31%', fontSize: 8.5 },
-  colMoney: { width: '23%', fontSize: 8.5, textAlign: 'right' },
+  colMonth: { width: '20%', fontSize: 8.5 },
+  colMoney: { width: '16%', fontSize: 8.5, textAlign: 'right' },
   boldText: { fontFamily: 'Helvetica-Bold', color: '#1a3320' },
   mutedText: { color: '#5a705d' },
   positionRow: {
@@ -292,14 +297,18 @@ export function FarmReportDocument({
           <View style={styles.table}>
             <View style={styles.tableHeader}>
               <Text style={[styles.colMonth, styles.boldText]}>Periode / Bulan</Text>
-              <Text style={[styles.colMoney, styles.boldText]}>Pemasukan</Text>
-              <Text style={[styles.colMoney, styles.boldText]}>Pengeluaran</Text>
-              <Text style={[styles.colMoney, styles.boldText]}>Selisih Bersih</Text>
+              <Text style={[styles.colMoney, styles.boldText]}>Pendapatan</Text>
+              <Text style={[styles.colMoney, styles.boldText]}>Biaya</Text>
+              <Text style={[styles.colMoney, styles.boldText]}>Laba</Text>
+              <Text style={[styles.colMoney, styles.boldText]}>Kas Masuk</Text>
+              <Text style={[styles.colMoney, styles.boldText]}>Kas Keluar</Text>
             </View>
 
             {report.monthlyRows.length === 0 ? (
               <View style={styles.tableRow}>
                 <Text style={[styles.colMonth, styles.mutedText]}>Belum ada transaksi</Text>
+                <Text style={[styles.colMoney, styles.mutedText]}>Rp 0</Text>
+                <Text style={[styles.colMoney, styles.mutedText]}>Rp 0</Text>
                 <Text style={[styles.colMoney, styles.mutedText]}>Rp 0</Text>
                 <Text style={[styles.colMoney, styles.mutedText]}>Rp 0</Text>
                 <Text style={[styles.colMoney, styles.mutedText]}>Rp 0</Text>
@@ -315,6 +324,8 @@ export function FarmReportDocument({
                     <Text style={styles.colMoney}>
                       {net >= 0 ? `+${formatIdr(net)}` : formatIdr(net)}
                     </Text>
+                    <Text style={styles.colMoney}>{formatIdr(row.cashInIdr)}</Text>
+                    <Text style={styles.colMoney}>{formatIdr(row.cashOutIdr)}</Text>
                   </View>
                 );
               })
@@ -332,6 +343,12 @@ export function FarmReportDocument({
                 {health.netProfitIdr >= 0
                   ? `+${formatIdr(health.netProfitIdr)}`
                   : formatIdr(health.netProfitIdr)}
+              </Text>
+              <Text style={[styles.colMoney, styles.boldText]}>
+                {formatIdr(health.totalCashInIdr)}
+              </Text>
+              <Text style={[styles.colMoney, styles.boldText]}>
+                {formatIdr(health.totalCashOutIdr)}
               </Text>
             </View>
           </View>
@@ -364,7 +381,7 @@ export function FarmReportDocument({
           <View style={styles.healthCard}>
             <View style={styles.healthItem}>
               <View style={styles.healthHeaderRow}>
-                <Text style={styles.healthName}>Status Untung / Rugi</Text>
+                <Text style={styles.healthName}>Status Usaha</Text>
                 <Text style={statusStyle(health.profitTone)}>{health.profitStatusLabel}</Text>
               </View>
               <Text style={styles.healthDesc}>{health.profitSummary}</Text>

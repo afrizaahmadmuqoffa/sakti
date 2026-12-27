@@ -22,7 +22,11 @@ import { useSaktiApp } from '@/components/app/SaktiAppProvider';
 import { MethodBadge, TransactionIcon } from '@/components/app/AppIcons';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { ButtonSpinner, Skeleton } from '@/components/shared/Skeleton';
-import { evaluateFarmHealth } from '@/lib/accounting/engine';
+import {
+  evaluateFarmHealth,
+  getCashFlowDirection,
+  isProfitLossTransaction,
+} from '@/lib/accounting/engine';
 import {
   calculateHppPerKg,
   calculateSafeSellPrice,
@@ -98,16 +102,31 @@ export default function BerandaPage() {
   }, [isOffline, profile.adm4]);
 
   const totalIncome = transactions
-    .filter((t) => t.type === 'income')
+    .filter((t) => isProfitLossTransaction(t) && t.type === 'income')
     .reduce((acc, t) => acc + t.amountIdr, 0);
   const totalExpense = transactions
-    .filter((t) => t.type === 'expense')
+    .filter((t) => isProfitLossTransaction(t) && t.type === 'expense')
     .reduce((acc, t) => acc + t.amountIdr, 0);
   const netProfit = totalIncome - totalExpense;
-  const cashBalance = netProfit;
+  const cashBalance = transactions.reduce((sum, t) => {
+    const direction = getCashFlowDirection(t);
+    if (direction === 'in') return sum + t.amountIdr;
+    if (direction === 'out') return sum - t.amountIdr;
+    return sum;
+  }, 0);
 
-  const incomeCount = transactions.filter((t) => t.type === 'income').length;
-  const expenseCount = transactions.filter((t) => t.type === 'expense').length;
+  const activeCycleCount = cycles.filter((c) => c.status === 'active').length;
+  const activeCycleCostIdr = cycles
+    .filter((c) => c.status === 'active')
+    .reduce((sum, c) => sum + c.totalCostIdr, 0);
+  const isMasaTanam = activeCycleCount > 0 && totalIncome === 0;
+
+  const incomeCount = transactions.filter(
+    (t) => isProfitLossTransaction(t) && t.type === 'income'
+  ).length;
+  const expenseCount = transactions.filter(
+    (t) => isProfitLossTransaction(t) && t.type === 'expense'
+  ).length;
 
   const urgentDebt = debts.find((d) => d.type === 'payable' && d.totalAmountIdr - d.paidAmountIdr > 0);
   const urgentRemaining = urgentDebt ? urgentDebt.totalAmountIdr - urgentDebt.paidAmountIdr : 0;
@@ -130,10 +149,15 @@ export default function BerandaPage() {
         type: t.type,
         amountIdr: t.amountIdr,
         transactionDate: t.isoDate ?? parseDmyToIso(t.dateLabel) ?? t.dateLabel,
+        categoryCode: t.categoryCode,
+        cashFlowEffect: t.cashFlowEffect,
       })),
       activeDebtIdr: activePayableIdr,
       overdueDebtCount,
       receivableIdr,
+      cashBalanceIdr: cashBalance,
+      activeCycleCostIdr,
+      activeCycleCount,
       totalAssetsIdr,
     });
 
@@ -164,6 +188,8 @@ export default function BerandaPage() {
         netProfitIdr: health.netProfitIdr,
         expenseRatioPct: health.expenseRatioPct,
         profitStatusLabel: health.profitStatusLabel,
+        netCashIdr: health.netCashIdr,
+        temporaryCapitalIdr: health.temporaryCapitalIdr,
         activeDaysCount: health.activeDaysCount,
         totalAssetsIdr,
         txCount: transactions.length,
@@ -205,7 +231,17 @@ export default function BerandaPage() {
           }
         : null,
     };
-  }, [assets, cycles, debts, profile, transactions, weather]);
+  }, [
+    activeCycleCostIdr,
+    activeCycleCount,
+    assets,
+    cashBalance,
+    cycles,
+    debts,
+    profile,
+    transactions,
+    weather,
+  ]);
 
   const recommendationFingerprint = useMemo(() => {
     const todayKey = new Date().toISOString().slice(0, 10);
@@ -222,6 +258,7 @@ export default function BerandaPage() {
       recommendationInput.summary.txCount,
       recommendationInput.summary.totalIncomeIdr,
       recommendationInput.summary.totalExpenseIdr,
+      recommendationInput.summary.netCashIdr ?? 0,
       recommendationInput.summary.totalAssetsIdr,
       cycleSig,
       debtSig,
@@ -501,13 +538,13 @@ export default function BerandaPage() {
             {formatIdr(cashBalance)}
           </div>
           <div className="mt-1 inline-flex items-center gap-1 text-[12px] font-bold text-muted">
-            <CircleCheck className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden="true" /> Tercatat &amp; sinkron
+            <CircleCheck className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden="true" />Kas nyata, termasuk pembiayaan
           </div>
         </div>
 
         <div className="rounded-[18px] border-2 border-line bg-white px-[18px] py-4">
           <div className="mb-[10px] flex items-center justify-between gap-2">
-            <span className="text-[12px] font-extrabold text-muted">Total Uang Masuk</span>
+            <span className="text-[12px] font-extrabold text-muted">Pendapatan Usaha</span>
             <span className="grid h-[34px] w-[34px] place-items-center rounded-[11px] bg-brand-pale text-brand-dark">
               <TrendingUp className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
             </span>
@@ -515,12 +552,12 @@ export default function BerandaPage() {
           <div className="text-[22px] font-black tracking-[-0.6px] text-ink tabular-nums max-[760px]:text-[19px]">
             {formatIdr(totalIncome)}
           </div>
-          <div className="mt-1 text-[12px] font-bold text-muted">{incomeCount} transaksi masuk</div>
+          <div className="mt-1 text-[12px] font-bold text-muted">{incomeCount} transaksi pendapatan</div>
         </div>
 
         <div className="rounded-[18px] border-2 border-line bg-white px-[18px] py-4">
           <div className="mb-[10px] flex items-center justify-between gap-2">
-            <span className="text-[12px] font-extrabold text-muted">Total Uang Keluar</span>
+            <span className="text-[12px] font-extrabold text-muted">Biaya Usaha</span>
             <span className="grid h-[34px] w-[34px] place-items-center rounded-[11px] bg-danger-soft text-danger">
               <TrendingDown className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
             </span>
@@ -528,21 +565,25 @@ export default function BerandaPage() {
           <div className="text-[22px] font-black tracking-[-0.6px] text-ink tabular-nums max-[760px]:text-[19px]">
             {formatIdr(totalExpense)}
           </div>
-          <div className="mt-1 text-[12px] font-bold text-muted">{expenseCount} transaksi keluar</div>
+          <div className="mt-1 text-[12px] font-bold text-muted">{expenseCount} transaksi biaya</div>
         </div>
 
-        <div className={`rounded-[18px] border-2 px-[18px] py-4 ${netProfit > 0 ? 'border-[#b7deb9] bg-gradient-to-br from-[#f3faf4] to-white' : netProfit < 0 ? 'border-[#f4bcbc] bg-gradient-to-br from-[#fff5f5] to-white' : 'border-line bg-white'}`}>
+        <div className={`rounded-[18px] border-2 px-[18px] py-4 ${isMasaTanam ? 'border-gold-border bg-gradient-to-br from-gold-soft to-white' : netProfit > 0 ? 'border-[#b7deb9] bg-gradient-to-br from-[#f3faf4] to-white' : netProfit < 0 ? 'border-[#f4bcbc] bg-gradient-to-br from-[#fff5f5] to-white' : 'border-line bg-white'}`}>
           <div className="mb-[10px] flex items-center justify-between gap-2">
-            <span className="text-[12px] font-extrabold text-muted">Selisih Arus Kas</span>
-            <span className={`grid h-[34px] w-[34px] place-items-center rounded-[11px] ${netProfit > 0 ? 'bg-brand-pale text-brand-dark' : netProfit < 0 ? 'bg-[#fdecec] text-[#b42318]' : 'bg-gold-soft text-gold-ink'}`}>
+            <span className="text-[12px] font-extrabold text-muted">
+              {isMasaTanam ? 'Status Usaha' : 'Laba Bersih Usaha'}
+            </span>
+            <span className={`grid h-[34px] w-[34px] place-items-center rounded-[11px] ${isMasaTanam ? 'bg-gold-soft text-gold-ink' : netProfit > 0 ? 'bg-brand-pale text-brand-dark' : netProfit < 0 ? 'bg-[#fdecec] text-[#b42318]' : 'bg-gold-soft text-gold-ink'}`}>
               <Coins className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
             </span>
           </div>
-          <div className={`text-[22px] font-black tracking-[-0.6px] tabular-nums max-[760px]:text-[19px] ${netProfit > 0 ? 'text-brand-dark' : netProfit < 0 ? 'text-[#b42318]' : 'text-ink'}`}>
-            {formatIdr(netProfit, { signed: true })}
+          <div className={`text-[22px] font-black tracking-[-0.6px] tabular-nums max-[760px]:text-[19px] ${isMasaTanam ? 'text-gold-ink' : netProfit > 0 ? 'text-brand-dark' : netProfit < 0 ? 'text-[#b42318]' : 'text-ink'}`}>
+            {isMasaTanam ? formatIdr(activeCycleCostIdr) : formatIdr(netProfit, { signed: true })}
           </div>
-          <div className={`mt-1 text-[12px] font-bold ${netProfit > 0 ? 'text-brand-dark' : netProfit < 0 ? 'text-[#b42318]' : 'text-muted'}`}>
-            Margin {totalIncome > 0 ? ((netProfit / totalIncome) * 100).toFixed(1).replace('.', ',') : netProfit < 0 ? '-' + ((Math.abs(netProfit) / totalExpense) * 100).toFixed(1).replace('.', ',') : '0'}%
+          <div className={`mt-1 text-[12px] font-bold ${isMasaTanam ? 'text-gold-ink' : netProfit > 0 ? 'text-brand-dark' : netProfit < 0 ? 'text-[#b42318]' : 'text-muted'}`}>
+            {isMasaTanam
+              ? 'Modal sementara · Masa Tanam'
+              : `Margin ${totalIncome > 0 ? ((netProfit / totalIncome) * 100).toFixed(1).replace('.', ',') : netProfit < 0 ? '-' + ((Math.abs(netProfit) / totalExpense) * 100).toFixed(1).replace('.', ',') : '0'}%`}
           </div>
         </div>
       </section>

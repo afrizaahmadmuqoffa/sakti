@@ -2,6 +2,8 @@ export interface LedgerTransaction {
   type: 'income' | 'expense';
   amountIdr: number;
   transactionDate: string; // YYYY-MM-DD
+  categoryCode?: string;
+  cashFlowEffect?: 'in' | 'out' | 'none';
 }
 
 export type HealthTone = 'good' | 'warn' | 'alert' | 'neutral';
@@ -12,6 +14,8 @@ export interface FarmHealthInput {
   overdueDebtCount?: number;
   receivableIdr?: number;
   cashBalanceIdr?: number;
+  activeCycleCostIdr?: number;
+  activeCycleCount?: number;
   totalAssetsIdr: number;
 }
 
@@ -19,7 +23,12 @@ export interface FarmHealthSummary {
   totalIncomeIdr: number;
   totalExpenseIdr: number;
   netProfitIdr: number;
-  profitStatus: 'untung' | 'impas' | 'rugi' | 'belum_ada_data';
+  totalCashInIdr: number;
+  totalCashOutIdr: number;
+  financingInIdr: number;
+  financingOutIdr: number;
+  temporaryCapitalIdr: number;
+  profitStatus: 'untung' | 'impas' | 'rugi' | 'masa_tanam' | 'belum_ada_data';
   profitStatusLabel: string;
   profitTone: HealthTone;
   profitSummary: string;
@@ -40,14 +49,43 @@ export interface FarmHealthSummary {
   actionTips: string[];
 }
 
+export function isProfitLossTransaction(
+  tx: Pick<LedgerTransaction, 'type' | 'categoryCode'>
+): boolean {
+  if (tx.categoryCode === 'DEBT_PAYMENT') return tx.type === 'income';
+  if (tx.categoryCode === 'DEBT_PROCEEDS' || tx.categoryCode === 'RECEIVABLE_COLLECTION') {
+    return false;
+  }
+  return true;
+}
+
+export function getCashFlowDirection(
+  tx: Pick<LedgerTransaction, 'type' | 'cashFlowEffect'>
+): 'in' | 'out' | 'none' {
+  if (tx.cashFlowEffect) return tx.cashFlowEffect;
+  return tx.type === 'income' ? 'in' : 'out';
+}
+
 function summarizeProfit(
   totalIncomeIdr: number,
-  totalExpenseIdr: number
+  totalExpenseIdr: number,
+  temporaryCapitalIdr: number,
+  activeCycleCount: number
 ): Pick<
   FarmHealthSummary,
   'netProfitIdr' | 'profitStatus' | 'profitStatusLabel' | 'profitTone' | 'profitSummary'
 > {
   const netProfitIdr = totalIncomeIdr - totalExpenseIdr;
+
+  if (activeCycleCount > 0 && totalIncomeIdr === 0) {
+    return {
+      netProfitIdr,
+      profitStatus: 'masa_tanam',
+      profitStatusLabel: 'Masa Tanam',
+      profitTone: 'warn',
+      profitSummary: `Siklus tanam masih berjalan. Modal sementara Rp ${temporaryCapitalIdr.toLocaleString('id-ID')} dicatat sampai hasil panen masuk.`,
+    };
+  }
 
   if (totalIncomeIdr === 0 && totalExpenseIdr === 0) {
     return {
@@ -191,15 +229,43 @@ function summarizeDebtBurden(params: {
 
 export function evaluateFarmHealth(input: FarmHealthInput): FarmHealthSummary {
   const totalIncomeIdr = input.transactions
-    .filter((t) => t.type === 'income')
+    .filter((t) => isProfitLossTransaction(t) && t.type === 'income')
     .reduce((acc, t) => acc + t.amountIdr, 0);
   const totalExpenseIdr = input.transactions
-    .filter((t) => t.type === 'expense')
+    .filter((t) => isProfitLossTransaction(t) && t.type === 'expense')
     .reduce((acc, t) => acc + t.amountIdr, 0);
 
-  const profit = summarizeProfit(totalIncomeIdr, totalExpenseIdr);
+  let totalCashInIdr = 0;
+  let totalCashOutIdr = 0;
+  let financingInIdr = 0;
+  let financingOutIdr = 0;
+  for (const tx of input.transactions) {
+    const direction = getCashFlowDirection(tx);
+    if (direction === 'in') totalCashInIdr += tx.amountIdr;
+    if (direction === 'out') totalCashOutIdr += tx.amountIdr;
+    if (tx.categoryCode === 'DEBT_PROCEEDS' && direction === 'in') financingInIdr += tx.amountIdr;
+    if (
+      tx.categoryCode === 'DEBT_PAYMENT' &&
+      tx.type === 'expense' &&
+      direction === 'out'
+    ) {
+      financingOutIdr += tx.amountIdr;
+    }
+  }
+
+  const activeCycleCount = Math.max(0, input.activeCycleCount ?? 0);
+  const temporaryCapitalIdr = Math.max(
+    0,
+    input.activeCycleCostIdr ?? (activeCycleCount > 0 ? totalExpenseIdr : 0)
+  );
+  const profit = summarizeProfit(
+    totalIncomeIdr,
+    totalExpenseIdr,
+    temporaryCapitalIdr,
+    activeCycleCount
+  );
   const expense = summarizeExpenseRatio(totalIncomeIdr, totalExpenseIdr);
-  const netCashIdr = input.cashBalanceIdr ?? profit.netProfitIdr;
+  const netCashIdr = input.cashBalanceIdr ?? totalCashInIdr - totalCashOutIdr;
   const receivableIdr = Math.max(0, input.receivableIdr ?? 0);
   const activeDebtIdr = Math.max(0, input.activeDebtIdr);
   const overdueDebtCount = Math.max(0, input.overdueDebtCount ?? 0);
@@ -241,6 +307,11 @@ export function evaluateFarmHealth(input: FarmHealthInput): FarmHealthSummary {
   return {
     totalIncomeIdr,
     totalExpenseIdr,
+    totalCashInIdr,
+    totalCashOutIdr,
+    financingInIdr,
+    financingOutIdr,
+    temporaryCapitalIdr,
     ...profit,
     ...expense,
     ...debt,

@@ -144,6 +144,9 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
     initialMode === 'kasbon' ? CATEGORIES.debt[0].code : 'COGS_FERTILIZER'
   );
   const [debtType, setDebtType] = useState<'payable' | 'receivable'>('payable');
+  const [debtKind, setDebtKind] = useState<'cash_loan' | 'credit_purchase' | 'credit_sale'>(
+    'credit_purchase'
+  );
   const [debtParty, setDebtParty] = useState('');
   const [debtDue, setDebtDue] = useState('');
   const [manualQty, setManualQty] = useState('');
@@ -203,8 +206,34 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
 
   const switchTxKind = (next: TxKind) => {
     setTxKind(next);
+    if (next === 'debt') {
+      setSelectedCat(
+        debtType === 'receivable' ? 'REVENUE_HARVEST' : 'COGS_FERTILIZER'
+      );
+      return;
+    }
     setSelectedCat(CATEGORIES[next][0].code);
   };
+
+  const handleDebtTypeChange = (next: 'payable' | 'receivable') => {
+    setDebtType(next);
+    if (next === 'receivable') {
+      setDebtKind('credit_sale');
+      setSelectedCat('REVENUE_HARVEST');
+    } else {
+      setDebtKind('credit_purchase');
+      setSelectedCat((prev) => (prev.startsWith('REVENUE') ? 'COGS_FERTILIZER' : prev));
+    }
+  };
+
+  const manualCategoryOptions =
+    txKind === 'debt'
+      ? CATEGORIES.debt.filter((cat) =>
+          debtType === 'receivable'
+            ? cat.code.startsWith('REVENUE')
+            : !cat.code.startsWith('REVENUE')
+        )
+      : CATEGORIES[txKind];
 
   const handleOpenTab = (tab: TabMode) => {
     setShowConfirm(false);
@@ -550,18 +579,49 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
         showToast('Isi nama toko/pembeli dan tanggal jatuh tempo kasbon terlebih dahulu.', 'error');
         return;
       }
-      addDebt({
-        type: debtType,
-        counterparty: debtParty.trim(),
-        description: `${manualNote.trim() || 'Catatan kasbon baru'}, jatuh tempo ${debtDue}`,
-        dueDateLabel: debtDue,
-        urgency: 'normal',
-        dueBadgeText: 'Baru Dicatat',
-        dueBadgeTone: 'green',
-        totalAmountIdr: amount,
-        paidAmountIdr: 0,
-        footnote: manualCycle,
-      });
+      const kind =
+        debtType === 'receivable'
+          ? ('credit_sale' as const)
+          : debtKind === 'cash_loan'
+            ? ('cash_loan' as const)
+            : ('credit_purchase' as const);
+      const activeCatObj =
+        manualCategoryOptions.find((c) => c.code === selectedCat) ?? manualCategoryOptions[0];
+      const matchedCycle =
+        kind === 'cash_loan'
+          ? undefined
+          : cycles.find((c) => `${c.landName} - ${c.name}` === manualCycle);
+      const landName =
+        matchedCycle?.landName ??
+        lands.find((l) => !l.archived && manualCycle.includes(l.name))?.name ??
+        'Arus Kas Umum';
+      const txIso = manualDate || todayIso;
+      addDebt(
+        {
+          type: debtType,
+          kind,
+          counterparty: debtParty.trim(),
+          description: `${manualNote.trim() || 'Catatan kasbon baru'}, jatuh tempo ${debtDue}`,
+          dueDateLabel: debtDue,
+          urgency: 'normal',
+          dueBadgeText: 'Baru Dicatat',
+          dueBadgeTone: 'green',
+          totalAmountIdr: amount,
+          paidAmountIdr: 0,
+          footnote: manualCycle,
+        },
+        {
+          dueDateIso: debtDue,
+          isoDate: txIso,
+          categoryCode: activeCatObj?.code,
+          cropCycleId: matchedCycle?.id,
+          landId: matchedCycle?.landId ?? (matchedCycle ? undefined : lands.find((l) => l.name === landName)?.id),
+          landName,
+          cycleLabel: manualCycle,
+          txDescription: manualNote.trim() || undefined,
+          iconKey: activeCatObj?.iconKey,
+        }
+      );
       showToast(`Kasbon "${debtParty.trim()}" tersimpan dengan pengingat jatuh tempo ${debtDue}.`);
       return;
     }
@@ -854,7 +914,8 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
 
             {/* Panel Dinamis Kasbon */}
             {txKind === 'debt' && (
-              <div className="mb-[18px] grid grid-cols-3 gap-[14px] max-[760px]:grid-cols-1">
+              <>
+                <div className="mb-[18px] grid grid-cols-4 gap-[14px] max-[900px]:grid-cols-2 max-[760px]:grid-cols-1">
                   <div>
                     <label htmlFor="debtType" className="mb-[6px] block text-[13px] font-extrabold text-ink">
                       Jenis Kasbon
@@ -862,11 +923,33 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
                     <select
                       id="debtType"
                       value={debtType}
-                      onChange={(e) => setDebtType(e.target.value as 'payable' | 'receivable')}
+                      onChange={(e) => handleDebtTypeChange(e.target.value as 'payable' | 'receivable')}
                       className={INPUT_CLASS}
                     >
                       <option value="payable">Utang Saya (Belum Bayar)</option>
                       <option value="receivable">Piutang Pembeli (Belum Dibayar)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="debtKind" className="mb-[6px] block text-[13px] font-extrabold text-ink">
+                      Bentuk Kasbon
+                    </label>
+                    <select
+                      id="debtKind"
+                      value={debtKind}
+                      onChange={(e) =>
+                        setDebtKind(e.target.value as 'cash_loan' | 'credit_purchase' | 'credit_sale')
+                      }
+                      className={INPUT_CLASS}
+                    >
+                      {debtType === 'receivable' ? (
+                        <option value="credit_sale">Penjualan Tempo</option>
+                      ) : (
+                        <>
+                          <option value="credit_purchase">Beli Tempo</option>
+                          <option value="cash_loan">Pinjam Uang Tunai</option>
+                        </>
+                      )}
                     </select>
                   </div>
                   <div>
@@ -894,25 +977,35 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
                     />
                   </div>
                 </div>
+                <p className="mb-[18px] rounded-[13px] border-[1.5px] border-line bg-[#fbfdfb] px-[14px] py-3 text-[12.5px] font-bold text-muted">
+                  {debtKind === 'cash_loan'
+                    ? 'Pinjaman tunai menambah kas sebagai pembiayaan, bukan pendapatan. Bayar pokoknya mengurangi kas, bukan biaya usaha.'
+                    : debtKind === 'credit_purchase'
+                      ? 'Beli tempo dicatat sebagai biaya usaha tanpa mengurangi kas. Kas berkurang saat pokok kasbon dibayar.'
+                      : 'Penjualan tempo diakui sebagai pendapatan saat piutang dibuat. Pelunasan nanti hanya menambah kas, bukan laba baru.'}
+                </p>
+              </>
             )}
 
-            <div className="mb-[18px]">
-              <label htmlFor="manualCategory" className="mb-[6px] block text-[13px] font-extrabold text-ink">
-                Pilih Kategori
-              </label>
-              <select
-                id="manualCategory"
-                value={selectedCat}
-                onChange={(e) => setSelectedCat(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {CATEGORIES[txKind].map((cat) => (
-                  <option key={cat.code} value={cat.code}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {(txKind !== 'debt' || debtKind !== 'cash_loan') && (
+              <div className="mb-[18px]">
+                <label htmlFor="manualCategory" className="mb-[6px] block text-[13px] font-extrabold text-ink">
+                  Pilih Kategori
+                </label>
+                <select
+                  id="manualCategory"
+                  value={selectedCat}
+                  onChange={(e) => setSelectedCat(e.target.value)}
+                  className={INPUT_CLASS}
+                >
+                  {manualCategoryOptions.map((cat) => (
+                    <option key={cat.code} value={cat.code}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="mb-[14px] grid grid-cols-3 gap-[14px] max-[760px]:grid-cols-1">
               <div>
@@ -974,23 +1067,25 @@ function CatatInner({ initialMode }: { initialMode: string | null }) {
                   className={INPUT_CLASS}
                 />
               </div>
-              <div>
-                <label htmlFor="manualCycle" className="mb-[6px] block text-[13px] font-extrabold text-ink">
-                  Lahan / Siklus Tanam (Opsional)
-                </label>
-                <select
-                  id="manualCycle"
-                  value={manualCycle}
-                  onChange={(e) => setManualCycleOverride(e.target.value)}
-                  className={INPUT_CLASS}
-                >
-                  {cycleOptions.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {!(txKind === 'debt' && debtKind === 'cash_loan') && (
+                <div>
+                  <label htmlFor="manualCycle" className="mb-[6px] block text-[13px] font-extrabold text-ink">
+                    Lahan / Siklus Tanam (Opsional)
+                  </label>
+                  <select
+                    id="manualCycle"
+                    value={manualCycle}
+                    onChange={(e) => setManualCycleOverride(e.target.value)}
+                    className={INPUT_CLASS}
+                  >
+                    {cycleOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <div className="mt-5 flex flex-wrap items-center justify-end gap-2">

@@ -30,6 +30,13 @@ type TabKey = 'utang' | 'piutang' | 'aset';
 const INPUT_CLASS =
   'min-h-12 w-full rounded-[13px] border-2 border-line bg-[#fbfdfb] px-[14px] py-[10px] text-[15px] font-bold text-ink focus:border-brand focus:bg-white focus:shadow-[0_0_0_3px_rgba(46,164,79,0.15)] focus:outline-none';
 
+function debtKindLabel(debt: DebtItem): string {
+  const kind = debt.kind ?? (debt.type === 'payable' ? 'credit_purchase' : 'credit_sale');
+  if (kind === 'cash_loan') return 'Pinjaman Tunai';
+  if (kind === 'credit_sale') return 'Penjualan Tempo';
+  return 'Beli Tempo';
+}
+
 const ASSET_CATEGORY_LABELS: Record<string, string> = {
   equipment: 'Peralatan Tani',
   land: 'Lahan Produktif',
@@ -204,7 +211,10 @@ export default function KasbonPage() {
             <h2 className="mb-[3px] text-[17px] font-black text-ink">{debt.counterparty}</h2>
             <p className="m-0 text-[13px] font-bold text-muted">{formatDateDmy(debt.description)}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-full border border-line bg-canvas px-[10px] py-1 text-[11px] font-extrabold text-muted">
+              {debtKindLabel(debt)}
+            </span>
             <span
               className={`inline-flex items-center gap-[5px] rounded-full px-[10px] py-1 text-[11px] font-extrabold ${
                 debt.dueBadgeTone === 'gold'
@@ -463,7 +473,11 @@ export default function KasbonPage() {
           <div className="sheet-animate w-[min(480px,100%)] rounded-[22px] border-2 border-line bg-white p-6 shadow-[0_24px_60px_rgba(10,30,15,0.25)]">
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 id="payTitle" className="m-0 text-[18px] font-black text-ink">
-                Catat Pembayaran Kasbon
+                {payTarget.type === 'payable'
+                  ? payTarget.kind === 'cash_loan'
+                    ? 'Bayar Pokok Pinjaman'
+                    : 'Bayar Pokok Kasbon'
+                  : 'Terima Pelunasan Piutang'}
               </h2>
               <button
                 type="button"
@@ -478,18 +492,25 @@ export default function KasbonPage() {
               </button>
             </div>
 
-            <p className="mb-[14px] text-[13px] font-bold text-muted">
+            <p className="mb-[8px] text-[13px] font-bold text-muted">
               {payTarget.counterparty}: Sisa tagihan{' '}
               <b className="tabular-nums">
                 {formatIdr(Math.max(0, payTarget.totalAmountIdr - payTarget.paidAmountIdr))}
               </b>
-              . Pembayaran otomatis tercatat di Buku Tani.
+              .
+            </p>
+            <p className="mb-[14px] rounded-[11px] border-[1.5px] border-line bg-[#fbfdfb] px-3 py-[10px] text-[12.5px] font-bold text-muted">
+              {payTarget.type === 'payable'
+                ? payTarget.kind === 'cash_loan'
+                  ? 'Pembayaran pokok mengurangi kas sebagai pelunasan pembiayaan, bukan biaya usaha.'
+                  : 'Pembayaran pokok mengurangi kas. Biaya usaha sudah dicatat saat beli tempo.'
+                : 'Pelunasan menambah kas. Pendapatan sudah dicatat saat penjualan tempo, jadi tidak menambah laba lagi.'}
             </p>
 
             <div className="grid grid-cols-2 gap-3 max-[560px]:grid-cols-1">
               <div>
                 <label htmlFor="payAmount" className="mb-[6px] block text-[13px] font-extrabold text-ink">
-                  Nominal Bayar / Cicil (Rp)
+                  {payTarget.type === 'receivable' ? 'Nominal Diterima (Rp)' : 'Nominal Bayar Pokok (Rp)'}
                 </label>
                 <input
                   id="payAmount"
@@ -535,7 +556,7 @@ export default function KasbonPage() {
                 Batal
               </button>
               <button type="button" onClick={handleConfirmPay} className="btn-tactile btn-tactile-primary flex-1">
-                <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /> Simpan &amp; Catat ke Arus Kas
+                <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" /> Simpan &amp; Catat di Buku Tani
               </button>
             </div>
           </div>

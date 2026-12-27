@@ -119,6 +119,7 @@ export async function runOfflineSync(): Promise<SyncRunSummary> {
     .map((t) => ({
       clientId: t.clientId,
       categoryCode: (t.categoryCode ?? (t.type === 'income' ? 'REVENUE_HARVEST' : 'OPEX_OTHER')) as 'OPEX_OTHER',
+      cashFlowEffect: t.cashFlowEffect,
       landId: t.landId && isUuid(t.landId) ? t.landId : null,
       cropCycleId: t.cropCycleId && isUuid(t.cropCycleId) ? t.cropCycleId : null,
       type: t.type,
@@ -144,6 +145,7 @@ export async function runOfflineSync(): Promise<SyncRunSummary> {
     .map((d) => ({
       clientId: d.clientId,
       type: d.type,
+      kind: d.kind ?? (d.type === 'payable' ? 'credit_purchase' : 'credit_sale'),
       counterpartyName: d.counterparty,
       description: d.description,
       totalAmountIdr: d.totalAmountIdr,

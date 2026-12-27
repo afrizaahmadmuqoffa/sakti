@@ -72,6 +72,8 @@ export const ACCOUNTING_CODES = [
   'OPEX_TRANSPORT',
   'OPEX_OTHER',
   'DEBT_PAYMENT',
+  'DEBT_PROCEEDS',
+  'RECEIVABLE_COLLECTION',
   'ASSET_PURCHASE',
 ] as const;
 
@@ -94,6 +96,7 @@ export type AiExtractedTransaction = z.infer<typeof aiExtractedTransactionSchema
 export const syncTransactionSchema = z.object({
   clientId: z.string().uuid(),
   categoryCode: z.enum(ACCOUNTING_CODES),
+  cashFlowEffect: z.enum(['in', 'out', 'none']).optional(),
   landId: z.string().uuid().nullable().optional(),
   cropCycleId: z.string().uuid().nullable().optional(),
   type: z.enum(['income', 'expense']),
@@ -113,6 +116,7 @@ export const syncDebtSchema = z.object({
   clientId: z.string().uuid(),
   cropCycleId: z.string().uuid().nullable().optional(),
   type: z.enum(['payable', 'receivable']),
+  kind: z.enum(['cash_loan', 'credit_purchase', 'credit_sale']).optional(),
   counterpartyName: z.string().trim().min(1).max(120),
   description: z.string().trim().min(1).max(300),
   totalAmountIdr: z.number().int().positive().max(10_000_000_000),
@@ -178,12 +182,17 @@ export const farmReportPdfSchema = z.object({
         month: z.string().trim().min(1).max(40),
         incomeIdr: z.number().int().min(0),
         expenseIdr: z.number().int().min(0),
+        cashInIdr: z.number().int().min(0).default(0),
+        cashOutIdr: z.number().int().min(0).default(0),
       })
     )
     .max(24),
   activeDebtIdr: z.number().int().min(0),
   overdueDebtCount: z.number().int().min(0).default(0),
   receivableIdr: z.number().int().min(0).default(0),
+  cashBalanceIdr: z.number().int().optional(),
+  activeCycleCostIdr: z.number().int().min(0).default(0),
+  activeCycleCount: z.number().int().min(0).default(0),
   totalAssetsIdr: z.number().int().min(0),
   activeDaysCount: z.number().int().min(0).default(0),
   cyclesCount: z.number().int().min(0).default(0),
@@ -204,6 +213,8 @@ export const aiRecommendationInputSchema = z.object({
     netProfitIdr: z.number().int(),
     expenseRatioPct: z.number().int().min(0).nullable(),
     profitStatusLabel: z.string().trim().min(1).max(60),
+    netCashIdr: z.number().int().optional(),
+    temporaryCapitalIdr: z.number().int().min(0).optional(),
     activeDaysCount: z.number().int().min(0),
     totalAssetsIdr: z.number().int().min(0),
     txCount: z.number().int().min(0),

@@ -12,6 +12,8 @@ export const ACCOUNTING_CATEGORY_SEED = [
   { code: 'OPEX_TRANSPORT', displayName: 'Ongkos Angkut', type: 'expense' as const, isProductionCost: false, iconName: 'Truck' },
   { code: 'OPEX_OTHER', displayName: 'Pengeluaran Lainnya', type: 'expense' as const, isProductionCost: false, iconName: 'Receipt' },
   { code: 'DEBT_PAYMENT', displayName: 'Pelunasan Kasbon', type: 'expense' as const, isProductionCost: false, iconName: 'Receipt' },
+  { code: 'DEBT_PROCEEDS', displayName: 'Pinjaman Tunai Diterima', type: 'income' as const, isProductionCost: false, iconName: 'Coins' },
+  { code: 'RECEIVABLE_COLLECTION', displayName: 'Terima Pelunasan Piutang', type: 'income' as const, isProductionCost: false, iconName: 'Coins' },
   { code: 'ASSET_PURCHASE', displayName: 'Beli Alat Usaha', type: 'expense' as const, isProductionCost: false, iconName: 'Tractor' },
 ];
 

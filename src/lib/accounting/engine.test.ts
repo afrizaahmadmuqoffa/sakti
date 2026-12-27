@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateFarmHealth } from './engine.ts';
+import {
+  evaluateFarmHealth,
+  getCashFlowDirection,
+  isProfitLossTransaction,
+} from './engine.ts';
 import {
   buildDeterministicRecommendation,
   buildDeterministicWeatherAdvice,
@@ -81,6 +85,99 @@ test('evaluateFarmHealth summarizes profit, expense ratio, and debt burden for U
   assert.equal(stressed.debtBurdenStatus, 'berat');
   assert.match(stressed.debtBurdenLabel, /2 Kasbon Lewat Tempo/);
   assert.ok(stressed.actionTips.some((tip) => tip.includes('jatuh tempo')));
+});
+
+test('evaluateFarmHealth separates financing and non-cash credit from profit and cash', () => {
+  const txs = [
+    {
+      type: 'income' as const,
+      amountIdr: 5_000_000,
+      transactionDate: '2026-10-01',
+      categoryCode: 'DEBT_PROCEEDS',
+      cashFlowEffect: 'in' as const,
+    },
+    {
+      type: 'expense' as const,
+      amountIdr: 2_000_000,
+      transactionDate: '2026-10-02',
+      categoryCode: 'COGS_FERTILIZER',
+      cashFlowEffect: 'none' as const,
+    },
+    {
+      type: 'income' as const,
+      amountIdr: 3_000_000,
+      transactionDate: '2026-10-03',
+      categoryCode: 'REVENUE_HARVEST',
+      cashFlowEffect: 'none' as const,
+    },
+    {
+      type: 'income' as const,
+      amountIdr: 1_000_000,
+      transactionDate: '2026-10-04',
+      categoryCode: 'RECEIVABLE_COLLECTION',
+      cashFlowEffect: 'in' as const,
+    },
+    {
+      type: 'expense' as const,
+      amountIdr: 500_000,
+      transactionDate: '2026-10-05',
+      categoryCode: 'DEBT_PAYMENT',
+      cashFlowEffect: 'out' as const,
+    },
+  ];
+
+  const health = evaluateFarmHealth({
+    transactions: txs,
+    activeDebtIdr: 0,
+    totalAssetsIdr: 0,
+  });
+
+  assert.equal(health.totalIncomeIdr, 3_000_000);
+  assert.equal(health.totalExpenseIdr, 2_000_000);
+  assert.equal(health.netProfitIdr, 1_000_000);
+  assert.equal(health.totalCashInIdr, 6_000_000);
+  assert.equal(health.totalCashOutIdr, 500_000);
+  assert.equal(health.financingInIdr, 5_000_000);
+  assert.equal(health.financingOutIdr, 500_000);
+  assert.equal(health.netCashIdr, 5_500_000);
+
+  assert.equal(isProfitLossTransaction(txs[0]), false);
+  assert.equal(isProfitLossTransaction(txs[1]), true);
+  assert.equal(isProfitLossTransaction(txs[3]), false);
+  assert.equal(isProfitLossTransaction(txs[4]), false);
+  assert.equal(
+    isProfitLossTransaction({ type: 'income', categoryCode: 'DEBT_PAYMENT' }),
+    true
+  );
+  assert.equal(getCashFlowDirection(txs[1]), 'none');
+  assert.equal(getCashFlowDirection({ type: 'income' }), 'in');
+  assert.equal(getCashFlowDirection({ type: 'expense' }), 'out');
+});
+
+test('evaluateFarmHealth reports masa tanam with temporary capital for active cycles', () => {
+  const health = evaluateFarmHealth({
+    transactions: [
+      { type: 'expense', amountIdr: 1_500_000, transactionDate: '2026-10-01' },
+      {
+        type: 'income',
+        amountIdr: 2_000_000,
+        transactionDate: '2026-10-02',
+        categoryCode: 'DEBT_PROCEEDS',
+        cashFlowEffect: 'in',
+      },
+    ],
+    activeCycleCount: 1,
+    activeCycleCostIdr: 1_500_000,
+    activeDebtIdr: 0,
+    totalAssetsIdr: 0,
+  });
+
+  assert.equal(health.profitStatus, 'masa_tanam');
+  assert.equal(health.profitStatusLabel, 'Masa Tanam');
+  assert.equal(health.profitTone, 'warn');
+  assert.equal(health.temporaryCapitalIdr, 1_500_000);
+  assert.equal(health.netCashIdr, 500_000);
+  assert.match(health.profitSummary, /1\.500\.000/);
 });
 
 test('Magic-bytes detector rejects spoofed text files and detects JPEG/PNG/WebM', () => {
@@ -393,6 +490,53 @@ test('Operational AI recommendation handles empty onboarding, overdue debt, and 
   );
   assert.equal(invalidGemini.provider, 'deterministic-fallback');
   assertStrictRecommendation(invalidGemini.data);
+});
+
+test('deterministic recommendation treats masa tanam as watch, not rugi', () => {
+  const result = buildDeterministicRecommendation(
+    {
+      profile: {
+        fullName: 'Budi',
+        commodity: 'Padi IR64',
+        province: 'Jawa Tengah',
+        regency: 'Kab. Sragen',
+        villageName: 'Desa Karangmalang',
+      },
+      summary: {
+        totalIncomeIdr: 0,
+        totalExpenseIdr: 2_000_000,
+        netProfitIdr: -2_000_000,
+        expenseRatioPct: null,
+        profitStatusLabel: 'Masa Tanam',
+        netCashIdr: 500_000,
+        temporaryCapitalIdr: 2_000_000,
+        activeDaysCount: 2,
+        totalAssetsIdr: 0,
+        txCount: 2,
+      },
+      topExpenses: [{ label: 'Pupuk Urea & NPK', amountIdr: 2_000_000 }],
+      cycles: [
+        {
+          name: 'Padi IR64 MT 1',
+          landName: 'Sawah Utara',
+          status: 'active',
+          totalCostIdr: 2_000_000,
+          revenueIdr: 0,
+          weightKg: 1000,
+          hppPerKg: 2000,
+          safeSellPrice: 2300,
+        },
+      ],
+      debts: [],
+      weather: null,
+    },
+    []
+  );
+
+  assert.equal(result.tone, 'watch');
+  assert.equal(result.priorityAction.href, '/app/lahan');
+  assert.ok(!/rugi|defisit/i.test(`${result.headline} ${result.summary} ${result.focusPoints.join(' ')}`));
+  assertStrictRecommendation(result);
 });
 
 function assertWeatherAdvice(data: AiWeatherAdviceOutput) {

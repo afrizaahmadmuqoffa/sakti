@@ -12,8 +12,11 @@ import {
 } from 'react';
 import {
   EMPTY_PROFILE,
+  type CashFlowEffect,
   type CropCycleItem,
   type DebtItem,
+  type DebtKind,
+  type TransactionIconKey,
   type FarmAssetItem,
   type FarmerProfile,
   type LandItem,
@@ -101,6 +104,7 @@ interface SaktiAppContextValue {
       cropCycleId?: string;
       quantity?: number | null;
       unit?: string | null;
+      cashFlowEffect?: CashFlowEffect;
     }
   ) => void;
   updateTransaction: (
@@ -118,6 +122,7 @@ interface SaktiAppContextValue {
         | 'cropCycleId'
         | 'cycleLabel'
         | 'categoryCode'
+        | 'cashFlowEffect'
         | 'quantity'
         | 'unit'
         | 'iconKey'
@@ -159,7 +164,20 @@ interface SaktiAppContextValue {
   deleteCycle: (id: string) => void;
   closeCycleHarvest: (id: string, actualKg: number, actualHarvestDate?: string) => void;
   debts: DebtItem[];
-  addDebt: (debt: Omit<DebtItem, 'id'>, meta?: { dueDateIso?: string }) => void;
+  addDebt: (
+    debt: Omit<DebtItem, 'id'>,
+    meta?: {
+      dueDateIso?: string;
+      isoDate?: string;
+      categoryCode?: string;
+      cropCycleId?: string;
+      landId?: string;
+      landName?: string;
+      cycleLabel?: string;
+      txDescription?: string;
+      iconKey?: TransactionIconKey;
+    }
+  ) => void;
   payDebt: (id: string, amountIdr: number, dateLabel: string) => void;
   deleteDebt: (id: string) => void;
   assets: FarmAssetItem[];
@@ -511,6 +529,7 @@ export function SaktiAppProvider({ children }: { children: ReactNode }) {
         cropCycleId?: string;
         quantity?: number | null;
         unit?: string | null;
+        cashFlowEffect?: CashFlowEffect;
       }
     ) => {
       const clientId =
@@ -530,6 +549,7 @@ export function SaktiAppProvider({ children }: { children: ReactNode }) {
         id: clientId,
         isoDate,
         categoryCode,
+        cashFlowEffect: meta?.cashFlowEffect,
         quantity,
         unit,
         landId: matchedLandId,
@@ -593,6 +613,7 @@ export function SaktiAppProvider({ children }: { children: ReactNode }) {
           | 'cropCycleId'
           | 'cycleLabel'
           | 'categoryCode'
+          | 'cashFlowEffect'
           | 'quantity'
           | 'unit'
           | 'iconKey'
@@ -843,12 +864,103 @@ export function SaktiAppProvider({ children }: { children: ReactNode }) {
   );
 
   const addDebt = useCallback(
-    (debt: Omit<DebtItem, 'id'>, meta?: { dueDateIso?: string }) => {
+    (
+      debt: Omit<DebtItem, 'id'>,
+      meta?: {
+        dueDateIso?: string;
+        isoDate?: string;
+        categoryCode?: string;
+        cropCycleId?: string;
+        landId?: string;
+        landName?: string;
+        cycleLabel?: string;
+        txDescription?: string;
+        iconKey?: TransactionIconKey;
+      }
+    ) => {
       const clientId =
         typeof crypto !== 'undefined' && crypto.randomUUID
           ? crypto.randomUUID()
           : `debt-${Date.now()}`;
-      const nextDebt: DebtItem = { ...debt, id: clientId };
+      const kind: DebtKind =
+        debt.kind ?? (debt.type === 'payable' ? 'credit_purchase' : 'credit_sale');
+      const nextDebt: DebtItem = { ...debt, kind, id: clientId };
+      const isoDate = meta?.isoDate ?? new Date().toISOString().slice(0, 10);
+      const linkedCycle = meta?.cropCycleId
+        ? cycles.find((c) => c.id === meta.cropCycleId)
+        : undefined;
+      const landName =
+        meta?.landName ??
+        linkedCycle?.landName ??
+        lands.find((l) => l.name === debt.footnote)?.name ??
+        'Arus Kas Umum';
+
+      if (kind === 'cash_loan') {
+        addTransaction(
+          {
+            description: meta?.txDescription ?? `Pinjaman Tunai ${debt.counterparty}`,
+            amountIdr: debt.totalAmountIdr,
+            type: 'income',
+            dateLabel: isoDate,
+            monthKey: isoDate.slice(0, 7),
+            landName: 'Arus Kas Umum',
+            cycleLabel: 'Pembiayaan (Bukan Pendapatan)',
+            methodLabel: 'Kasbon',
+            methodTone: 'green',
+            iconKey: 'coins',
+          },
+          {
+            isoDate,
+            categoryCode: 'DEBT_PROCEEDS',
+            cashFlowEffect: 'in',
+          }
+        );
+      } else if (kind === 'credit_purchase') {
+        addTransaction(
+          {
+            description: meta?.txDescription ?? `Beli Tempo ${debt.counterparty}`,
+            amountIdr: debt.totalAmountIdr,
+            type: 'expense',
+            dateLabel: isoDate,
+            monthKey: isoDate.slice(0, 7),
+            landName,
+            cycleLabel: meta?.cycleLabel ?? 'Arus Kas Umum (Tanpa Siklus)',
+            methodLabel: 'Kasbon',
+            methodTone: 'gold',
+            iconKey: meta?.iconKey ?? 'receipt',
+          },
+          {
+            isoDate,
+            categoryCode: meta?.categoryCode ?? 'OPEX_OTHER',
+            cashFlowEffect: 'none',
+            landId: meta?.landId,
+            cropCycleId: meta?.cropCycleId,
+          }
+        );
+      } else {
+        addTransaction(
+          {
+            description: meta?.txDescription ?? `Penjualan Tempo ${debt.counterparty}`,
+            amountIdr: debt.totalAmountIdr,
+            type: 'income',
+            dateLabel: isoDate,
+            monthKey: isoDate.slice(0, 7),
+            landName,
+            cycleLabel: meta?.cycleLabel ?? 'Arus Kas Umum (Tanpa Siklus)',
+            methodLabel: 'Kasbon',
+            methodTone: 'gold',
+            iconKey: meta?.iconKey ?? 'wheat',
+          },
+          {
+            isoDate,
+            categoryCode: meta?.categoryCode ?? 'REVENUE_HARVEST',
+            cashFlowEffect: 'none',
+            landId: meta?.landId,
+            cropCycleId: meta?.cropCycleId,
+          }
+        );
+      }
+
       setDebts((prev) => [nextDebt, ...prev]);
       const db = getOfflineDb();
       if (db) {
@@ -876,7 +988,7 @@ export function SaktiAppProvider({ children }: { children: ReactNode }) {
           .then(() => scheduleBackgroundSync());
       }
     },
-    [refreshQueueMetrics, scheduleBackgroundSync]
+    [addTransaction, cycles, lands, refreshQueueMetrics, scheduleBackgroundSync]
   );
 
   const payDebt = useCallback(
@@ -891,14 +1003,18 @@ export function SaktiAppProvider({ children }: { children: ReactNode }) {
       const defaultLandName = lands.find((l) => !l.archived)?.name ?? 'Arus Kas Umum';
       const nextPaid = Math.min(target.totalAmountIdr, target.paidAmountIdr + amountIdr);
 
+      const settlementCategoryCode =
+        target.type === 'payable' ? 'DEBT_PAYMENT' : 'RECEIVABLE_COLLECTION';
       const settlementTx: TransactionItem = {
         id: settlementId,
         description:
           target.type === 'payable'
-            ? `Cicilan Kasbon ${target.counterparty}`
-            : `Terima Piutang ${target.counterparty}`,
+            ? `Bayar Pokok Kasbon ${target.counterparty}`
+            : `Terima Pelunasan Piutang ${target.counterparty}`,
         amountIdr,
         type: target.type === 'payable' ? 'expense' : 'income',
+        categoryCode: settlementCategoryCode,
+        cashFlowEffect: target.type === 'payable' ? 'out' : 'in',
         dateLabel,
         monthKey: /^\d{4}-\d{2}/.test(dateLabel)
           ? dateLabel.slice(0, 7)
@@ -907,7 +1023,7 @@ export function SaktiAppProvider({ children }: { children: ReactNode }) {
         cycleLabel: 'Pelunasan Kasbon',
         methodLabel: 'Pelunasan Kasbon',
         methodTone: 'neutral',
-        iconKey: 'receipt',
+        iconKey: target.type === 'payable' ? 'receipt' : 'coins',
       };
 
       setDebts((prev) =>
@@ -928,7 +1044,7 @@ export function SaktiAppProvider({ children }: { children: ReactNode }) {
           ...settlementTx,
           clientId: settlementId,
           isoDate: /^\d{4}-\d{2}-\d{2}$/.test(dateLabel) ? dateLabel : now.slice(0, 10),
-          categoryCode: 'DEBT_PAYMENT',
+          categoryCode: settlementCategoryCode,
           synced: 0,
           updatedAt: now,
           deletedAt: null,

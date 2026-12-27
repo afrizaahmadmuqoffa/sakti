@@ -19,11 +19,15 @@ export type TransactionIconKey =
   | 'seedling'
   | 'coins';
 
+export type CashFlowEffect = 'in' | 'out' | 'none';
+export type DebtKind = 'cash_loan' | 'credit_purchase' | 'credit_sale';
+
 export interface TransactionItem {
   id: string;
   description: string;
   amountIdr: number;
   categoryCode?: string;
+  cashFlowEffect?: CashFlowEffect;
   quantity?: number | null;
   unit?: string | null;
   type: 'income' | 'expense';
@@ -73,6 +77,7 @@ export interface CropCycleItem {
 export interface DebtItem {
   id: string;
   type: 'payable' | 'receivable';
+  kind?: DebtKind;
   counterparty: string;
   description: string;
   dueDateLabel: string;

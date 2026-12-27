@@ -414,6 +414,9 @@ export default function LahanPage() {
         {activeLands.map((land) => {
           const haText = (land.areaSqm / 10000).toLocaleString('id-ID', { maximumFractionDigits: 2 });
           const isChili = land.iconKey === 'chili';
+          const hasActiveCycle = cycles.some(
+            (c) => c.landName === land.name && c.status === 'active'
+          );
           return (
             <article
               key={land.id}
@@ -439,7 +442,10 @@ export default function LahanPage() {
                     </p>
                     <div className="mt-2 flex flex-wrap gap-[6px]">
                       <MethodBadge label={land.ownershipLabel} tone={land.ownershipTone} />
-                      <MethodBadge label={land.cycleBadge} tone={land.cycleBadgeTone} />
+                      <MethodBadge
+                        label={hasActiveCycle ? 'Masa Tanam' : land.cycleBadge}
+                        tone={hasActiveCycle ? 'gold' : land.cycleBadgeTone}
+                      />
                     </div>
                   </div>
                 </div>
@@ -496,7 +502,6 @@ export default function LahanPage() {
           const isHarvested = cycle.status === 'harvested';
           const weight = isHarvested ? cycle.actualKg : cycle.estimatedKg;
           const hpp = weight ? calculateHppPerKg(cycle.totalCostIdr, weight) : null;
-          const safe = hpp !== null ? calculateSafeSellPrice(hpp, 15) : null;
           const netProfit = cycle.revenueIdr - cycle.totalCostIdr;
 
           return (
@@ -515,7 +520,7 @@ export default function LahanPage() {
                 </div>
                 <div className="flex flex-none items-center gap-1.5">
                   <MethodBadge
-                    label={isHarvested ? 'Selesai Panen' : 'Sedang Berjalan'}
+                    label={isHarvested ? 'Selesai Panen' : 'Masa Tanam'}
                     tone={isHarvested ? 'green' : 'gold'}
                   />
                   <button
@@ -579,7 +584,7 @@ export default function LahanPage() {
               <div className="grid grid-cols-3 gap-2 rounded-[14px] border-[1.5px] border-line bg-canvas p-3">
                 <div>
                   <small className="block text-[11px] font-bold text-muted">
-                    {isHarvested ? 'Total Modal' : 'Biaya Tercatat'}
+                    {isHarvested ? 'Total Modal' : 'Modal Sementara'}
                   </small>
                   <b className="mt-0.5 block text-[13px] font-black tabular-nums">
                     {formatIdr(cycle.totalCostIdr)}
@@ -597,18 +602,14 @@ export default function LahanPage() {
                 </div>
                 <div>
                   <small className="block text-[11px] font-bold text-muted">
-                    {isHarvested ? 'Untung Bersih' : safe !== null ? 'Saran Jual (+15%)' : 'Status'}
+                    {isHarvested ? 'Laba Bersih' : 'Status Lahan'}
                   </small>
                   <b
                     className={`mt-0.5 block text-[13px] font-black tabular-nums ${
-                      isHarvested ? 'text-brand-dark' : 'text-ink'
+                      isHarvested ? 'text-brand-dark' : 'text-gold-ink'
                     }`}
                   >
-                    {isHarvested
-                      ? formatIdr(netProfit, { signed: true })
-                      : safe !== null
-                        ? `${formatIdr(safe)}/kg`
-                        : 'Baru Dimulai'}
+                    {isHarvested ? formatIdr(netProfit, { signed: true }) : 'Masa Tanam'}
                   </b>
                 </div>
               </div>
@@ -672,7 +673,7 @@ export default function LahanPage() {
           ...chartCycles.flatMap((c) => [
             c.totalCostIdr,
             c.revenueIdr,
-            Math.max(0, c.revenueIdr - c.totalCostIdr),
+            c.status === 'harvested' ? Math.max(0, c.revenueIdr - c.totalCostIdr) : 0,
           ])
         );
         const rawMax = maxCycleAmount > 0 ? maxCycleAmount : 3_000_000;
@@ -700,7 +701,7 @@ export default function LahanPage() {
                   <i className="inline-block h-[11px] w-[11px] rounded-[3px] bg-brand" aria-hidden="true" /> Pendapatan
                 </span>
                 <span className="inline-flex items-center gap-[6px]">
-                  <i className="inline-block h-[11px] w-[11px] rounded-[3px] bg-gold" aria-hidden="true" /> Laba Bersih
+                  <i className="inline-block h-[11px] w-[11px] rounded-[3px] bg-gold" aria-hidden="true" /> Laba Bersih (Selesai Panen)
                 </span>
               </div>
             </div>
@@ -710,7 +711,7 @@ export default function LahanPage() {
                 viewBox="0 0 680 220"
                 className="block h-auto w-full min-w-[520px]"
                 role="img"
-                aria-label="Grafik batang perbandingan Modal, Pendapatan, dan Laba Bersih antar siklus tanam"
+                aria-label="Grafik batang perbandingan Modal, Pendapatan, dan Laba Bersih siklus panen"
               >
                 <path d="M52 176h600M52 132h600M52 88h600M52 44h600" stroke="#e8efe7" strokeWidth="1.5" />
                 <text x="44" y="180" textAnchor="end" fontSize="11" fontWeight="700" fill="#657368">
@@ -730,7 +731,9 @@ export default function LahanPage() {
                   const isHarvested = cycle.status === 'harvested';
                   const weight = isHarvested ? cycle.actualKg : cycle.estimatedKg;
                   const hpp = weight ? calculateHppPerKg(cycle.totalCostIdr, weight) : null;
-                  const profit = Math.max(0, cycle.revenueIdr - cycle.totalCostIdr);
+                  const profit = isHarvested
+                    ? Math.max(0, cycle.revenueIdr - cycle.totalCostIdr)
+                    : 0;
                   const costH = toBarHeight(cycle.totalCostIdr);
                   const revH = toBarHeight(cycle.revenueIdr);
                   const profitH = toBarHeight(profit);

@@ -139,8 +139,7 @@ export async function GET() {
               : 'Milik Sendiri',
         ownershipTone: l.ownershipType === 'owned' ? ('green' as const) : ('gold' as const),
         locationNote: l.locationNote ?? mappedProfile.villageName,
-        cycleBadge:
-          activeCycleCount > 0 ? `${activeCycleCount} Siklus Aktif` : 'Siap Tanam',
+        cycleBadge: activeCycleCount > 0 ? 'Masa Tanam' : 'Siap Tanam',
         cycleBadgeTone: activeCycleCount > 0 ? ('green' as const) : ('neutral' as const),
         iconKey: 'seedling' as const,
         archived: Boolean(l.deletedAt),
@@ -189,6 +188,10 @@ export async function GET() {
         quantity: tx.quantity != null ? Number(tx.quantity) : null,
         unit: tx.unit ?? null,
         type: tx.type,
+        cashFlowEffect:
+          tx.cashFlowEffect === 'in' || tx.cashFlowEffect === 'out' || tx.cashFlowEffect === 'none'
+            ? tx.cashFlowEffect
+            : undefined,
         dateLabel: tx.transactionDate,
         isoDate: tx.transactionDate,
         monthKey: monthKeyFromIsoDate(tx.transactionDate),
@@ -208,6 +211,12 @@ export async function GET() {
       clientId: d.clientId,
       serverId: d.id,
       type: d.type,
+      kind:
+        d.kind === 'cash_loan' || d.kind === 'credit_purchase' || d.kind === 'credit_sale'
+          ? d.kind
+          : d.type === 'payable'
+            ? 'credit_purchase'
+            : 'credit_sale',
       counterparty: d.counterpartyName,
       description: d.description,
       dueDateLabel: d.dueDate,
@@ -308,11 +317,8 @@ export async function POST(request: Request) {
     });
   }
 
-  let categoryRows = await db.select().from(accountingCategories);
-  if (categoryRows.length === 0) {
-    await db.insert(accountingCategories).values(ACCOUNTING_CATEGORY_SEED).onConflictDoNothing();
-    categoryRows = await db.select().from(accountingCategories);
-  }
+  await db.insert(accountingCategories).values(ACCOUNTING_CATEGORY_SEED).onConflictDoNothing();
+  const categoryRows = await db.select().from(accountingCategories);
   const categoryIdByCode = new Map(categoryRows.map((c) => [c.code, c.id]));
   const fallbackCategoryId =
     categoryIdByCode.get('OPEX_OTHER') ?? categoryRows[0]?.id ?? null;
@@ -471,6 +477,7 @@ export async function POST(request: Request) {
           landId: tx.landId ?? null,
           cropCycleId: tx.cropCycleId ?? null,
           type: tx.type,
+          cashFlowEffect: tx.cashFlowEffect ?? null,
           amountIdr: tx.amountIdr,
           quantity: tx.quantity != null ? String(tx.quantity) : null,
           unit: tx.unit ?? null,
@@ -492,6 +499,7 @@ export async function POST(request: Request) {
         landId: tx.landId ?? null,
         cropCycleId: tx.cropCycleId ?? null,
         type: tx.type,
+        cashFlowEffect: tx.cashFlowEffect ?? null,
         amountIdr: tx.amountIdr,
         quantity: tx.quantity != null ? String(tx.quantity) : null,
         unit: tx.unit ?? null,
@@ -525,6 +533,7 @@ export async function POST(request: Request) {
         .set({
           cropCycleId: debt.cropCycleId ?? null,
           type: debt.type,
+          kind: debt.kind ?? (debt.type === 'payable' ? 'credit_purchase' : 'credit_sale'),
           counterpartyName: debt.counterpartyName,
           description: debt.description,
           totalAmountIdr: debt.totalAmountIdr,
@@ -541,6 +550,7 @@ export async function POST(request: Request) {
         userId: session.userId,
         cropCycleId: debt.cropCycleId ?? null,
         type: debt.type,
+        kind: debt.kind ?? (debt.type === 'payable' ? 'credit_purchase' : 'credit_sale'),
         counterpartyName: debt.counterpartyName,
         description: debt.description,
         totalAmountIdr: debt.totalAmountIdr,
